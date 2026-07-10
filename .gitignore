@@ -1,0 +1,20 @@
+# 真实 LDAP 参数 (含密码) 不要入库
+ldap.params
+
+# 运行时日志
+*.log
+
+# 生成的认证配置 (由 gen-auth.sh 产出, 含密码)
+conf.d/10-ldap-auth.conf
+
+# Docker 环境变量 (含密码)
+.env
+
+# 证书与私钥 (含私钥, 严禁入库)
+certs/
+
+# 密码文件 (LDAP 绑定账号密码等, 严禁入库)
+*.pass
+
+# 源码包 (大文件, 已就地编译, 不入库)
+src/*.tar.xz

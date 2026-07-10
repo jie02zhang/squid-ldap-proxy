@@ -1,0 +1,109 @@
+# ============================================================
+# Squid 正向代理 + LDAP 认证 (Docker Compose)
+# 代理地址: https://proxy.yourcompany.com:3128 (TLS)
+#
+# 持久化: 所有数据 / 配置统一放在宿主机 /data 下
+#   /data/squid/cache   -> /var/spool/squid   (Web 缓存)
+#   /data/squid/logs    -> /var/log/squid      (访问/缓存日志)
+#   /data/squid/ssl     -> /etc/squid/ssl       (证书/私钥, 上传的 STAR_yourcompany_com.*)
+#   /data/squid/config  -> /etc/squid/conf.d    (运行时配置: LDAP 认证 + 自定义 ACL)
+#
+# 版本标签部署 (解决 "latest 标签重编后不生效" 的坑):
+#   统一用 VERSION 变量 (同时驱动 build arg 与 image 标签), 每次发版 bump VERSION
+#   后 build + deploy 即可, stack deploy 自动识别镜像标签变化 → 自动滚动更新容器。
+#   ⚠️ 必须 `export VERSION=x.y.z` (变量名就是 VERSION, 不是 IMAGE_VERSION),
+#      否则 image 标签回落到 latest 导致 Swarm 不更新。
+# ============================================================
+# 用法 (在 Amazon Linux 2023 主机上, 需要 Docker Swarm 模式):
+#   docker swarm init                                  # 初始化 Swarm (只需一次)
+#   mkdir -p /data/squid/{cache,logs,ssl,config}
+#   cp STAR_yourcompany_com.crt STAR_yourcompany_com.key /data/squid/ssl/
+#   # 把绑定账号密码预创建为 Swarm Secret (不要带结尾换行, 否则密码会被加 \n 导致认证失败):
+#   printf '%s' 'BIND_ACCOUNT真实密码' | docker secret create proxy_passwd -
+#   cp .env.example .env          # 确认 TLS 开关 (密码已在 swarm secret 中)
+#   # ---- 构建并部署 (每次发版只需改版本号) ----
+#   export VERSION=1.0.5
+#   docker compose build            # compose 自动把 VERSION 同时传给 build arg 与 image 标签
+#   docker stack deploy -c docker-compose.yml squid-ldap
+#   docker service logs -f squid-ldap_squid-ldap
+#
+# 取消部署:  docker stack rm squid-ldap
+# ============================================================
+#
+# 前置: 将域名 proxy.yourcompany.com 解析到本机 IP (A 记录 / DNS)
+#       并在安全组/防火墙开放 3128/TCP
+# ============================================================
+services:
+  squid-ldap:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        IMAGE_VERSION: ${VERSION:-dev}     # 从环境变量 VERSION 传入; 未设则默认 dev (仅开发用)
+    image: squid-ldap-proxy:${VERSION:-latest}   # 镜像标签 = 版本号, deploy 依此判断是否更新
+    # 200 并发需抬高文件描述符上限 (与 squid.conf 的 max_filedescriptors 配合)
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    # 资源护栏: 200 并发用户场景 (4核16G 专用机)
+    #   内存: 基线~300MB + cache_mem 2GB + ~2000 连接开销 + ~60 个 helper 进程
+    #         => 常态 2.5~3GB, 给 4G 上限留足峰值余量, OOM 风险低
+    #   CPU:  Squid 主进程连接处理吃单核, 留 1 核给 OS/AD/其他, 给 3 核;
+    #         若本机完全专用于此代理, 可上调到 cpus: "4.0"
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "3.0"
+    ports:
+      - "3128:3128"            # 代理端口 (HTTPS/TLS)
+    env_file:
+      - .env                   # 含 LDAP 连接信息与 TLS 开关 (.env 仅含路径, 不含密码)
+    # OpenSSL 配置文件路径: entrypoint 生成并限制 MaxProtocol=TLSv1.2,
+    # 解决 BoringSSL(Chromium/Kiro) 与 Squid/OpenSSL 3 的 TLS 1.3 握手 reset 问题
+    environment:
+      - OPENSSL_CONF=/etc/squid/conf.d/openssl-squid.cnf
+    # 绑定账号密码通过 Docker Secret 注入 (不在 .env / 镜像 / 进程参数中出现)
+    secrets:
+      - ldap_bind
+    networks:
+      - squid-net
+    volumes:
+      # ---- 持久化目录: 全部位于宿主机 /data 下 (容器重建数据不丢) ----
+      - /data/squid/cache:/var/spool/squid
+      - /data/squid/logs:/var/log/squid
+      # 证书与私钥: 把上传的 STAR_yourcompany_com.crt / .key 放到 /data/squid/ssl
+      - /data/squid/ssl:/etc/squid/ssl
+      # 运行时配置 (生成的 LDAP 认证配置 + 自定义 ACL), 持久化便于排查与自定义
+      - /data/squid/config:/etc/squid/conf.d
+
+# ============================================================
+# 自定义 Overlay 网络 (MTU=1400 匹配路径实际 MTU)
+# 路径探测显示 app.kiro.dev 等目标存在 mtu=1438 的瓶颈链路,
+# Docker 默认 bridge/overlay 用 1500, 导致 TLS 隧道转发的大包被静默丢弃.
+# 设为 1400 (留 38 字节余量) 可兼容所有已知路径 MTU.
+# 注意: 此网络由 stack deploy 自动创建; 若需删除旧网络用:
+#   docker network rm squid-ldap_squid-net
+# ============================================================
+networks:
+  squid-net:
+    driver: overlay
+    driver_opts:
+      com.docker.network.driver.overlay.mtu: "1400"
+
+# ============================================================
+# Docker Secret (Swarm): 绑定账号密码 (BIND_ACCOUNT)
+# 密码由 `docker secret create proxy_passwd -` 预创建到 Swarm 存储 (需 Swarm 模式),
+# 此处用 external: true 引用已存在的 secret, compose 不再负责创建。
+# 容器内挂载为 /run/secrets/ldap_bind (权限 0444, 仅容器可读),
+# 不进入 .env / 镜像 / 版本库 / 进程参数; entrypoint 用 -W 读取。
+# 创建命令 (不要带结尾换行):
+#   printf '%s' '真实密码' | docker secret create proxy_passwd -
+# 查看:    docker secret ls
+# 轮换密码: docker secret rm proxy_passwd 后重新 create, 再 docker stack rm + stack deploy
+# ============================================================
+secrets:
+  ldap_bind:
+    external: true
+    name: proxy_passwd
