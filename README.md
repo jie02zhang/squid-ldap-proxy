@@ -1,12 +1,17 @@
 # Squid 正向代理 + Active Directory 认证（生产落地手册）
 
+[![License](https://img.shields.io/github/license/jie02zhang/squid-ldap-proxy)](https://github.com/jie02zhang/squid-ldap-proxy/blob/master/LICENSE)
+[![Release](https://img.shields.io/github/v/release/jie02zhang/squid-ldap-proxy)](https://github.com/jie02zhang/squid-ldap-proxy/releases)
+[![Stars](https://img.shields.io/github/stars/jie02zhang/squid-ldap-proxy)](https://github.com/jie02zhang/squid-ldap-proxy/stargazers)
+[![Squid](https://img.shields.io/badge/Squid-7.6-blue)](http://www.squid-cache.org/)
+[![Auth](https://img.shields.io/badge/Auth-LDAP%20AD-green)](https://learn.microsoft.com/windows/win32/adsi/active-directory-service-interfaces-adsi)
+
 基于 **Squid 7.6（源码编译）** 的企业正向代理，对接 **Active Directory（yourcompany.com）** 做账号认证与 **AD 组授权**，
 对外以 **HTTPS** 形式提供（`https://proxy.yourcompany.com:3128`）。
 
-> ✅ **AD 组授权方案（memberOf 嵌入式）**：
-> 通过在 `basic_ldap_auth` 搜索过滤器中嵌入 AD 的 `memberOf` 属性条件，
-> **一步完成「认证 + 授权」**——无需 `ext_ldap_group_acl` helper，Squid 7.6 原生支持。
-> 用户不在指定组 → 搜索返回空 → 认证失败（407 重试），安全不泄露组成员信息。
+> ✅ **AD 组授权方案（认证 / 授权分离）**：
+> 认证由 `basic_ldap_auth` 校验 **用户名 + 密码（不查组）**；授权由 `ldap_group_check.sh`（external ACL 脚本，用 `ldapsearch` 查 `memberOf`）**独立校验**用户是否属于指定 AD 组。
+> 授权阶段 **不回退绑定**，用户不在组 → 直接拒绝（403），组限制可靠。详见下文「组授权」章节。
 
 > **生产传输方案：明文 LDAP 389 端口**
 > 经与内部其他 AD 对接系统（JumpServer 类等）对齐，生产采用 **明文 LDAP（389）** 对接 AD，
@@ -20,7 +25,7 @@
 | ✔ | 对接 **AD（LDAP 389 明文）** | `basic_ldap_auth` 连 `<LDAP_SERVER_IP>:389` 做用户认证（加密可选 ldaps://636） |
 | ✔ | 绑定账号**只读**权限 | `BIND_ACCOUNT` 仅用于 LDAP 绑定/搜索，不修改任何 AD 对象（AD 侧标准只读服务账号） |
 | ✔ | 密码用 **Docker Secret** | 密码存于 Swarm Secret 存储，容器内挂 `/run/secrets/ldap_bind`，Squid 以 `-W` 读取；不进 `.env`/镜像/`ps`/`squid.conf` |
-| ✔ | 限制 **AD group（gppri.ProxyGroup）** | `basic_ldap_auth` 过滤器内嵌 `memberOf=组DN`，用户不在组则认证失败（407）；无需额外 helper |
+| ✔ | 限制 **AD group（gppri.ProxyGroup）** | `ldap_group_check.sh` 外部 ACL 独立校验 `memberOf`，用户不在组则拒绝（403）；认证与授权分离 |
 | ✔ | 开启**日志审计** | `access_log` 自定义审计格式，含域账号（`%un`）、客户端 IP、URL、耗时、User-Agent |
 | ✔ | Docker 部署 + 认证 | Docker Engine + Swarm 部署，全部持久化于宿主机 `/data` |
 
@@ -36,11 +41,13 @@
 │ 容器 squid-ldap-proxy  (ubuntu:24.04 / noble)             │
 │   squid 7.6 (源码编译, --with-openssl --enable-auth-basic=LDAP) │
 │     ├─ https_port 3128  (STAR 通配符证书)                 │
-│     ├─ auth_param basic → basic_ldap_auth                 │
+│     ├─ 认证: auth_param basic → basic_ldap_auth           │
 │     │      └─ -W /run/secrets/ldap_bind  ← Swarm Secret   │
-│     │      └─ -f "(&(sAMAccountName=%s)(memberOf=CN=gppri.ProxyGroup,...)(objectClass=user))"
-│     │      └─ <LDAP_SERVER_IP>:389  (认证+组校验, 明文 LDAP)    │
-│     └─ http_access allow authenticated                   (通过认证=在组内 -> 放行)
+│     │      └─ -f "(&(sAMAccountName=%s)(objectClass=user))"│
+│     │      └─ <LDAP_SERVER_IP>:389  (仅认证, 不查组)        │
+│     ├─ 授权: external_acl_type ldap_group                 │
+│     │      └─ ldap_group_check.sh 查 memberOf 校验组       │
+│     └─ http_access allow authenticated aiproxy_group      (认证且组内 -> 放行)
 └───────────────┬────────────────────────────────────────────┘
                 │ LDAP 389 (明文)
                 ▼
@@ -54,9 +61,8 @@
         ...
 ```
 
-> ✅ **组校验方式**：`basic_ldap_auth` 的 `-f` 过滤器嵌入 `memberOf=<LDAP_GROUP_DN>` 条件。
-> AD 自动计算每个用户的 `memberOf` 属性（列出其所属所有组），搜索时一步完成认证 + 授权。
-> 不需要 `ext_ldap_group_acl` helper，任何 Squid 版本均可使用。
+> ✅ **组校验方式**：认证（`basic_ldap_auth`）与授权（external ACL 脚本 `ldap_group_check.sh`）分离。
+> 授权脚本用绑定账号搜索用户、查其 `memberOf` 属性是否包含目标组 DN，不在组则拒绝（403），不回退绑定。
 
 > **为什么基础镜像用 ubuntu:24.04（而非 20.04）？**
 > 生产环境应优先使用受支持的操作系统。Ubuntu 20.04 标准支持已于 2025-04 EOL，而 24.04 支持到 2029。
@@ -71,7 +77,7 @@
 | 源码编译 | 从 `src/squid-7.6.tar.xz` 编译 Squid 7.6，基础镜像 `ubuntu:24.04`；编译末段清理构建依赖，镜像精简 |
 | HTTPS 代理 | `https_port 3128`，使用 `*.yourcompany.com` 正式通配符证书（GlobalSign 签发，含完整链） |
 | LDAP 用户认证 | 原生 `basic_ldap_auth`，按 `sAMAccountName` 校验凭据（默认明文 389；可选 ldaps://636） |
-| AD 组授权 | `basic_ldap_auth` 内嵌 `memberOf` 过滤器，一步完成认证+组校验（无需 `ext_ldap_group_acl`） |
+| AD 组授权 | `ldap_group_check.sh` 外部 ACL 独立校验 `memberOf`，认证与授权分离，不回退绑定 |
 | Swarm Secret 密码 | 绑定账号密码存于 Swarm Secret，容器内挂 `/run/secrets/ldap_bind`，`-W` 读取 |
 | 审计日志 | `access_log` 含域账号、客户端 IP、URL、耗时、UA 的审计格式 |
 | `/data` 持久化 | 缓存/日志/证书/运行时配置全部 bind mount 到 `/data`，重建不丢 |
@@ -234,39 +240,49 @@ docker service logs -f squid-ldap_squid-ldap
 | `SQUID_TLS_CERT` | `/etc/squid/ssl/STAR_yourcompany_com.crt` | 代理证书 |
 | `SQUID_TLS_KEY` | `/etc/squid/ssl/STAR_yourcompany_com.key` | 代理私钥 |
 
-### 5.2 AD 组控制（memberOf 嵌入式）★ 核心 ★
+### 5.2 AD 组控制（认证 / 授权分离）★ 核心 ★
 
-本方案**不需要** `ext_ldap_group_acl` helper，利用 AD 的 `memberOf` 计算属性在认证阶段一步完成组校验。
+本方案采用 **认证与授权分离**：认证用 `basic_ldap_auth` 校验用户名 + 密码（**过滤器不含 memberOf**），授权用 `ldap_group_check.sh`（external ACL 脚本，用 `ldapsearch` 查 `memberOf`）独立校验用户是否属于指定 AD 组。
+
+> ⚠️ **为什么不用 memberOf 内嵌过滤器？**
+> 早期版本曾在 `basic_ldap_auth` 的 `-f` 里内嵌 `memberOf=<组DN>`，试图一步完成认证 + 授权。但 `basic_ldap_auth` 在「搜索不到用户」时会**回退到直接绑定**，从而绕过 memberOf 限制——不在组的用户也能通过认证。故改为独立的 external ACL 脚本做授权，授权阶段不回退绑定，限制可靠。
 
 **工作原理：**
 
-1. **认证**（`basic_ldap_auth`）：用户输入账号密码 → Squid 用该凭据绑定 AD。
-2. **组校验**（同一 LDAP 搜索）：绑定成功后，`basic_ldap_auth` 用 `-f` 过滤器搜索用户条目。
-   过滤器含 `memberOf=<LDAP_GROUP_DN>` 条件——**AD 自动计算每个用户的 `memberOf` 属性**，
-   列出其所属所有组（含嵌套组）。
-3. **结果判定**：
-   - 用户在组内 → 搜索命中 → **认证通过** ✅
-   - 用户不在组内 → 搜索返回空 → **认证失败（407 重试）** ← 安全：不泄露组成员信息
+1. **认证**（`basic_ldap_auth`）：用户输入账号密码 → Squid 用绑定账号搜索并校验凭据。过滤器仅 `(&(sAMAccountName=%s)(objectClass=user))`，**不查组**。
+2. **授权**（`ldap_group_check.sh`，external ACL）：认证通过后，Squid 把用户名交给该脚本；脚本用绑定账号搜索用户条目、查其 `memberOf` 属性是否包含 `LDAP_GROUP_DN`。
+   - 用户在组内 → 返回 `OK` → 放行 ✅
+   - 用户不在组内 → 返回 `ERR` → **拒绝（403 Forbidden）**
+3. 二者必须同时满足（`http_access allow authenticated aiproxy_group`）才放行。
 
-**entrypoint 生成的 `10-ldap-auth.conf`（明文 389 示例）：**
+**entrypoint 生成的 `10-ldap-auth.conf`（精简示例）：**
 ```conf
-auth_param basic program /usr/local/squid/libexec/basic_ldap_auth \
-    -v 3 -b "OU=your-ou,OU=systemaccounts,DC=yourcompany,DC=com" \
+# 认证
+auth_param basic program /usr/local/squid/libexec/basic_ldap_auth_wrapper.sh \
+    /usr/local/squid/libexec/basic_ldap_auth \
+    -v 3 -b "DC=yourcompany,DC=com" \
     -D "BIND_ACCOUNT@yourcompany.com" -W /run/secrets/ldap_bind \
-    -f "(&(sAMAccountName=%s)(memberOf=CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com)(objectClass=user))" \
+    -f "(&(sAMAccountName=%s)(objectClass=user))" \
     <LDAP_SERVER_IP>:389
+# 授权（external ACL）
+external_acl_type ldap_group children=10 ttl=300 %LOGIN \
+    /usr/local/squid/libexec/ldap_group_check.sh \
+    -v 3 -b "DC=yourcompany,DC=com" \
+    -D "BIND_ACCOUNT@yourcompany.com" -W /run/secrets/ldap_bind \
+    -h <LDAP_SERVER_IP> -p 389 \
+    -g "CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com"
+acl aiproxy_group external ldap_group "gppri.ProxyGroup"
+http_access allow authenticated aiproxy_group
 ```
 
-**与旧方案 (`ext_ldap_group_acl`) 对比：**
+**三种方案对比：**
 
-| | 旧方案 (ext_ldap_group_acl) | 新方案 (memberOf) |
-|---|---|---|
-| 需要额外 helper | ✅ 需编译 `--enable-external-acl-helpers=ldap_group` | ❌ 不需要 |
-| Squid 7.6 支持 | ❌ 源码不含该 helper | ✅ 任何版本均支持 |
-| LDAP 操作次数 | 2 次（认证 + 组查询） | **1 次**（合并） |
-| 失败行为 | 403 Forbidden（明确告知"不在组"） | 407 重试（伪装成密码错误，更安全） |
-| 组嵌套支持 | 取决于 helper 实现 | ✅ AD `memberOf` 自动包含嵌套 |
-| 配置复杂度 | external_acl_type + acl 两处 | 仅改 `.env` 一个变量 |
+| | 废弃：memberOf 内嵌 | 编译版 ext_ldap_group_acl | 采用：ldap_group_check.sh 脚本 |
+|---|---|---|---|
+| 实现 | basic_ldap_auth 过滤器内嵌 memberOf | Squid 原生 C helper | bash + ldapsearch |
+| 可靠性 | ❌ 回退绑定可绕过 | ⚠️ AD 下易 Operations error | ✅ 搜 user 查 memberOf，稳定 |
+| 配置 | 仅改 `.env` | external_acl_type + acl | external_acl_type + acl |
+| 失败行为 | 407 伪装 | 403 | 403 |
 
 **获取组 DN 的方法：**
 ```bash
@@ -275,7 +291,7 @@ ldapsearch -x -H ldap://<LDAP_SERVER_IP>:389 \
   -b "DC=yourcompany,DC=com" "(cn=gppri.ProxyGroup)" dn
 # 输出: dn: CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com
 ```
-把这个完整 DN 填入 `.env` 的 `LDAP_GROUP_DN` 即可。
+把这个完整 DN 填入 `.env` 的 `LDAP_GROUP_DN` 即可（脚本通过 `-g` 参数读取）。
 
 ### 5.3 Docker Swarm Secret（绑定账号密码）★ 核心 ★
 
@@ -382,48 +398,50 @@ curl -x https://proxy.yourcompany.com:3128 -U <TEST_USER>:密码 https://www.exa
 CID=$(docker ps -q -f name=squid-ldap)
 docker exec -it $CID bash -c '
 echo "<TEST_USER> 密码" | /usr/local/squid/libexec/basic_ldap_auth \
-  -v 3 -b "OU=your-ou,OU=systemaccounts,DC=yourcompany,DC=com" \
+  -v 3 -b "DC=yourcompany,DC=com" \
   -D "BIND_ACCOUNT@yourcompany.com" -W /run/secrets/ldap_bind \
-  -f "(&(sAMAccountName=%s)(memberOf=CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com)(objectClass=user))" \
+  -f "(&(sAMAccountName=%s)(objectClass=user))" \
   <LDAP_SERVER_IP>:389
 '
-# 返回 OK = <TEST_USER> 在 gppri.ProxyGroup 组内 + 凭据正确
+# 返回 OK = 凭据正确（仅认证, 不含组判断; 组校验见 7.2）
 ```
 
-### 7.2 组校验验证（memberOf 方式）
+### 7.2 认证与组校验验证（认证 / 授权分离）
 
-直接用 `basic_ldap_auth` 测试——**与 Squid 运行时完全一致的路径**：
+分别验证「认证」与「授权」两条路径：
 
 ```bash
-# ✅ 组内账号 -> OK
 CID=$(docker ps -q -f name=squid-ldap)
+
+# 1) 认证路径：basic_ldap_auth 仅校验用户名 + 密码（过滤器不含 memberOf）
+#    ✅ 组内 / 组外账号，只要密码正确都返回 OK
 docker exec -it $CID bash -c '
 echo "<TEST_USER> 密码" | /usr/local/squid/libexec/basic_ldap_auth \
-  -v 3 -b "OU=your-ou,OU=systemaccounts,DC=yourcompany,DC=com" \
+  -v 3 -b "DC=yourcompany,DC=com" \
   -D "BIND_ACCOUNT@yourcompany.com" -W /run/secrets/ldap_bind \
-  -f "(&(sAMAccountName=%s)(memberOf=CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com)(objectClass=user))" \
+  -f "(&(sAMAccountName=%s)(objectClass=user))" \
   <LDAP_SERVER_IP>:389
 '
 
-# ❌ 组外账号 -> ERR (认证失败, 客户端收到 407 重试)
-docker exec -it $CID bash -c '
-echo "outsider_账号 密码" | /usr/local/squid/libexec/basic_ldap_auth \
-  -v 3 -b "OU=your-ou,OU=systemaccounts,DC=yourcompany,DC=com" \
+# 2) 授权路径：ldap_group_check.sh 查 memberOf（组 DN 通过 -g 传入）
+#    ✅ 组内账号 -> OK    ❌ 组外账号 -> ERR
+docker exec -i $CID /usr/local/squid/libexec/ldap_group_check.sh \
+  -v 3 -b "DC=yourcompany,DC=com" \
   -D "BIND_ACCOUNT@yourcompany.com" -W /run/secrets/ldap_bind \
-  -f "(&(sAMAccountName=%s)(memberOf=CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com)(objectClass=user))" \
-  <LDAP_SERVER_IP>:389
-'
+  -h <LDAP_SERVER_IP> -p 389 \
+  -g "CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com" \
+  <<< "<TEST_USER>"
 ```
 
-> **注意**：即使密码正确，只要用户不在 `gppri.ProxyGroup` 组内，`basic_ldap_auth` 就返回 **ERR**（不是 OK）。
-> 这是因为 `memberOf` 条件使 LDAP 搜索返回空结果 → Squid 判定认证失败。
+> **注意**：认证与授权是两步。密码正确 **且** 用户在 `gppri.ProxyGroup` 组内，Squid 才放行；
+> 用户不在组时 `ldap_group_check.sh` 返回 **ERR**，Squid 返回 **403 Forbidden**（而非 407）。
 
 ### 7.3 端到端（客户端视角）
 ```bash
 # 组内账号 (gppri.ProxyGroup 成员) -> 成功
 curl -x https://proxy.yourcompany.com:3128 -U <TEST_USER>:密码 https://www.example.com
 
-# 组外账号 -> 407 Proxy Authentication Required (反复弹认证框, 不泄露"不在组")
+# 组外账号 -> 403 Forbidden（授权被拒, 不泄露"不在组"）
 curl -x https://proxy.yourcompany.com:3128 -U outsider:密码 https://www.example.com
 ```
 
