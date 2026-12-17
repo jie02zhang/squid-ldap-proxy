@@ -27,7 +27,7 @@ fi
 # 脚本版 ldap_group_check.sh (ldapsearch 实现) 为首选: 参数透明, 已验证逻辑正确.
 # 编译版 ext_ldap_group_acl 参数语义复杂 (cn vs distinguishedName vs member 属性),
 #   AD 环境下容易因操作属性/搜索范围/权限问题报 Operations error.
-# 若需要高性能(>200并发), 可将下方优先级改为编译版并调试参数.
+# 若需要高性能(>600并发), 可将下方优先级改为编译版并调试参数.
 GROUP_HELPER=""
 GROUP_HELPER_TYPE=""
 
@@ -197,7 +197,7 @@ cat > /etc/squid/conf.d/10-ldap-auth.conf <<EOF
 # 由 entrypoint.sh 依据环境变量自动生成 ($(date '+%F %T'))
 # 修改环境变量后重启容器即可生效
 auth_param basic program $PROGRAM_LINE
-# 200 并发: 提高子进程数 (basic helper 串行处理, 子进程太少会排队);
+# 600 并发: 提高子进程数 (basic helper 串行处理, 子进程太少会排队);
 # startup 抬高以减少登录洪峰时的拉起延迟
 auth_param basic children $LDAP_CHILDREN startup=10 idle=2
 auth_param basic realm "$LDAP_REALM"

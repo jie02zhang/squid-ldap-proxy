@@ -41,21 +41,21 @@ services:
       args:
         IMAGE_VERSION: ${VERSION:-dev}     # 从环境变量 VERSION 传入; 未设则默认 dev (仅开发用)
     image: squid-ldap-proxy:${VERSION:-latest}   # 镜像标签 = 版本号, deploy 依此判断是否更新
-    # 200 并发需抬高文件描述符上限 (与 squid.conf 的 max_filedescriptors 配合)
+    # 600 并发需抬高文件描述符上限 (与 squid.conf 的 max_filedescriptors 配合)
     ulimits:
       nofile:
-        soft: 65536
-        hard: 65536
-    # 资源护栏: 200 并发用户场景 (4核16G 专用机)
-    #   内存: 基线~300MB + cache_mem 2GB + ~2000 连接开销 + ~60 个 helper 进程
-    #         => 常态 2.5~3GB, 给 4G 上限留足峰值余量, OOM 风险低
-    #   CPU:  Squid 主进程连接处理吃单核, 留 1 核给 OS/AD/其他, 给 3 核;
-    #         若本机完全专用于此代理, 可上调到 cpus: "4.0"
+        soft: 131072
+        hard: 131072
+    # 资源护栏: 600 并发用户场景 (8核32G 专用机)
+    #   内存: 基线~500MB + cache_mem 4GB + ~6000 连接开销 + ~100 个 helper 进程
+    #         => 常态 4.5~5.5GB, 给 8G 上限留足峰值余量, OOM 风险低
+    #   CPU:  Squid 主进程连接处理吃单核 + TLS 握手/helper 并行, 留 2 核给 OS/AD/其他, 给 6 核;
+    #         若本机完全专用于此代理, 可上调到 cpus: "8.0"
     deploy:
       resources:
         limits:
-          memory: 4G
-          cpus: "3.0"
+          memory: 8G
+          cpus: "6.0"
     ports:
       - "3128:3128"            # 代理端口 (HTTPS/TLS)
     env_file:

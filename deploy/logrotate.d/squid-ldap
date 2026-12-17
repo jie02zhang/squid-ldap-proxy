@@ -1,0 +1,79 @@
+# ============================================================
+# Squid LDAP Proxy - 日志轮转配置 (logrotate, 适配 Squid 内部编号轮转)
+#
+# 部署 (在 AL2023 宿主机):
+#   sudo cp deploy/logrotate.d/squid-ldap /etc/logrotate.d/squid-ldap
+#   sudo chmod 644 /etc/logrotate.d/squid-ldap
+# 校验 (dry run, 不实际轮转):
+#   sudo logrotate -d /etc/logrotate.d/squid-ldap
+# 立即执行一次验证:
+#   sudo logrotate -fv /etc/logrotate.d/squid-ldap
+#   ls -lh /data/squid/logs/
+#
+# 设计前提 (必须由 squid.conf 配合):
+#   logfile_rotate 10   # Squid 内部负责编号轮转
+#                        # access.log -> access.log.0 -> ... -> access.log.9 (保留 10 份)
+#   本 logrotate 配置**不再 rename 活动日志**, 仅承担两个职责:
+#     1) 每天定时触发 `squid -k rotate`, 让 Squid 自己做编号轮转;
+#     2) 压缩 3 天前的编号文件、清理 14 天前的 .gz。
+#   这样彻底避免两类历史问题:
+#     - logrotate 重命名 access.log 后 Squid 仍写旧 inode (日志丢写)
+#     - logrotate 编号 与 Squid 编号 双重轮转冲突 (文件名混乱)
+#
+# 为什么用 .logrotate-marker 锚点:
+#   logrotate 必须轮转某个真实存在的文件才会执行 postrotate。
+#   为避免触碰 Squid 的活动日志, 这里用持久空标记文件作锚点,
+#   它自身不参与日志存储, 仅用于每天驱动 postrotate 脚本。
+#   (锚点文件为隐藏文件, 轮转残留 .logrotate-marker.1~.7 不影响日志目录)
+# ⚠️ 首次部署必须手动创建锚点 (logrotate 不会自动创建):
+#   sudo touch /data/squid/logs/.logrotate-marker
+#   sudo chown root:root /data/squid/logs/.logrotate-marker
+#   没有此文件, logrotate 跳过整个块, postrotate 永不执行。
+# 注意: 锚点 create 用 root:root, 不是 squid:squid。
+#   宿主机 (AL2023) 未装 Squid, 没有 squid 系统用户, 用 squid 会报
+#   `unknown user 'squid'` 错误。Squid 不会读此锚点, 属主无关紧要。
+# ============================================================
+/data/squid/logs/.logrotate-marker {
+    daily
+    missingok
+    rotate 7
+    create 0644 root root
+    sharedscripts
+    postrotate
+        # 1) 查找运行中的 squid-ldap 容器
+        CID=$(/usr/bin/docker ps -q -f name=squid-ldap --filter status=running)
+        if [ -z "$CID" ]; then
+            echo "ERROR: no running container matches 'squid-ldap'" >&2
+            exit 1
+        fi
+        if [ "$(echo "$CID" | wc -l)" -ne 1 ]; then
+            echo "ERROR: multiple containers match 'squid-ldap': $CID" >&2
+            exit 1
+        fi
+
+        # 2) 触发 Squid 内部编号轮转 (access.log -> access.log.0 ...)
+        /usr/bin/docker exec "$CID" squid -k rotate
+
+        # 3) 压缩 3 天前的编号文件, 并改名为日期后缀 (access.log.日期.gz)
+        #    先用 mtime 提取日期, 重命名后再 gzip, 便于按日期定位历史日志
+        #    注意: 当前活动文件 access.log 无 .N 后缀, 不会被 [0-9]* 模式匹配
+        /usr/bin/find /data/squid/logs -type f \
+            \( -name "access.log.[0-9]*" -o -name "cache.log.[0-9]*" -o -name "store.log.[0-9]*" \) \
+            -mtime +3 ! -name "*.gz" -exec sh -c '
+                f="$1"
+                ts=$(/usr/bin/date -r "$f" +%Y-%m-%d)
+                base="$(echo "$f" | sed "s/\.[0-9]*$//")"
+                newname="${base}.${ts}"
+                # 同一天多个编号文件时防止覆盖 (如手动多次 squid -k rotate)
+                n=1; while [ -f "$newname" ]; do
+                    newname="${base}.${ts}.${n}"; n=$((n+1))
+                done
+                /usr/bin/mv "$f" "$newname" && /usr/bin/gzip "$newname"
+            ' _ {} \;
+
+        # 4) 清理 14 天前的压缩文件 (日期后缀 .YYYY-MM-DD.gz 或 .YYYY-MM-DD.N.gz), 释放磁盘
+        /usr/bin/find /data/squid/logs -type f \
+            \( -name "access.log.2*.gz" -o -name "cache.log.2*.gz" -o -name "store.log.2*.gz" \) \
+            -mtime +14 -delete
+    endscript
+}

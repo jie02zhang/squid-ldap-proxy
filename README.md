@@ -81,7 +81,7 @@
 | Swarm Secret 密码 | 绑定账号密码存于 Swarm Secret，容器内挂 `/run/secrets/ldap_bind`，`-W` 读取 |
 | 审计日志 | `access_log` 含域账号、客户端 IP、URL、耗时、UA 的审计格式 |
 | `/data` 持久化 | 缓存/日志/证书/运行时配置全部 bind mount 到 `/data`，重建不丢 |
-| 200 并发调优 | 已默认抬高 fd 上限、认证子进程数、缓存与超时 |
+| 600 并发调优 | 已默认抬高 fd 上限、认证子进程数、缓存与超时 |
 
 ---
 
@@ -135,6 +135,7 @@ squid-ldap-proxy/
 │   ├── Dockerfile            # 源码编译 Squid 7.6 (ubuntu:24.04, 含 LDAP 认证 + SECLEVEL+1)
 │   └── entrypoint.sh         # 按 env 生成 10-tls/10-ldap-auth(含memberOf+ BH wrapper)/30-access 并启动
 ├── scripts/                  # 本地测试辅助 (gen-cert.sh 生成自签证书供测试)
+├── deploy/                   # 部署辅助 (logrotate.d/squid-ldap 日志轮转配置)
 ├── src/
 │   └── squid-7.6.tar.xz      # 源码包 (编译用, gitignore)
 ├── certs/                    # 历史/测试证书目录 (gitignore, 私钥勿入库)
@@ -232,7 +233,7 @@ docker service logs -f squid-ldap_squid-ldap
 | `LDAP_GROUP_DN` | `CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com` | **AD 组完整 DN**；设定后自动嵌入 `basic_ldap_auth` 过滤器的 `memberOf` 条件实现组校验；留空 = 无组限制 |
 | `LDAP_TLS_MODE` | `none` | `none`=明文 389（生产默认） / `ldaps`=636 全程加密 / `starttls`=389 升级加密 |
 | `LDAP_REALM` | `yourcompany-energy AD 代理 - 请输入域账号` | 浏览器弹窗标题 |
-| `LDAP_CHILDREN` | `30` | 认证子进程数（200 并发建议 30；startup=10 缩短预热） |
+| `LDAP_CHILDREN` | `100` | 认证子进程数（600 并发建议 100；startup=10 缩短预热） |
 | `LDAP_CRED_TTL` | `1 hour` | 凭据缓存时长 |
 | `LDAP_CA_CERT` | 留空 | 企业根 CA 路径（仅 `ldaps` 模式、挂载后填，使 LDAPS 校验域控证书） |
 | `LDAP_TLS_INSECURE` | 留空（`none` 模式不需要） | 仅 `ldaps`/`starttls` 模式：`true` = `TLS_REQCERT allow` 跳过证书校验（排障/无 CA 时用） |
@@ -330,22 +331,22 @@ docker stack rm squid-ldap && docker stack deploy -c docker-compose.yml squid-ld
 生产证书 `STAR_yourcompany_com.crt/.key`（GlobalSign 签发，含完整链）放 `/data/squid/ssl`，客户端原生信任。
 链顺序正确（leaf → 中间 `GlobalSign RSA OV SSL CA 2018` → 根 `GlobalSign Root CA - R3`），Squid 用 `tls-cert=` 发整条链。
 
-### 5.5 性能调优（200 并发）
+### 5.5 性能调优（600 并发）
 
 | 项 | 值 | 作用 |
 |---|---|---|
-| `max_filedescriptors` | `65536` | 必须，配合 compose `ulimits.nofile`（Docker 默认 nofile 1048576，余量充足） |
-| compose `ulimits.nofile` | `65536` | 抬高容器 fd 硬上限（Swarm 路径可能不生效，但 squid.conf 已兜底） |
+| `max_filedescriptors` | `131072` | 必须，配合 compose `ulimits.nofile`（Docker 默认 nofile 1048576，余量充足） |
+| compose `ulimits.nofile` | `131072` | 抬高容器 fd 硬上限（Swarm 路径可能不生效，但 squid.conf 已兜底） |
 | `LDAP_CHILDREN` | `30` | basic auth 子进程（串行，太少登录洪峰排队；startup=10 缩短预热；**组校验已内嵌，无需额外子进程**） |
-| `cache_mem` | `2 GB` | 内存缓存（HTTPS 隧道不进缓存，命中有限；4G 容器上限内留余量） |
+| `cache_mem` | `4 GB` | 内存缓存（HTTPS 隧道不进缓存，命中有限；8G 容器上限内留余量） |
 | `cache_dir` | `10000 MB` | 磁盘缓存上限（ufs 同步 IO，HTTPS 主导场景压力低） |
 | `buffered_logs on` | — | 日志批量写，降 IO |
 | `connect/read/request/forward_timeout` | 30s/5m/2m/30s | 防慢连接占 fd |
-| `deploy.resources` | `4G` / `3.0` | 资源护栏（4核16G 专用机：内存常态 2.5~3G；CPU 留 1 核给系统，专机可上调 4.0） |
+| `deploy.resources` | `8G` / `6.0` | 资源护栏（8核32G 专用机：内存常态 4.5~5.5G；CPU 留 2 核给系统，专机可上调 8.0） |
 
-**200 并发下的两点补充建议：**
+**600 并发下的两点补充建议：**
 
-1. **访问日志按大小轮转**：`logfile_rotate 10` 是按「个数」轮转，200 用户下 `access.log` 单文件会很快涨到数 GB。建议在宿主机加 `logrotate` 按 size 轮转 `/data/squid/logs/access.log`（如 `size 500M; rotate 14; copytruncate`），避免磁盘被日志吃满。Squid 自身不支持按大小轮转。
+1. **访问日志轮转**：以 `logfile_rotate 10` 为准，Squid **内部负责编号轮转**（`access.log → .0 → .9` 保留 10 份），但 Squid 自身**不会自动触发轮转**（需外部定时 `squid -k rotate`）。请按「8.1 日志轮转」部署宿主机 logrotate，由宿主机定时触发 Squid 轮转并统一压缩与清理，避免 access.log 无限增长撑满 `/data` 分区。
 
 2. **磁盘缓存 IO（可选）**：当前 `cache_dir ufs` 为同步写。若未来以 **HTTP 缓存**为主、磁盘 IO 成为瓶颈，可改用 `aufs`（异步 IO）——需在 `Dockerfile` 的 `./configure` 增加 `--enable-async-io` 重新编译。当前 HTTPS CONNECT 隧道为主、磁盘压力低，**ufs 暂无需改动**。
 
@@ -358,7 +359,7 @@ access_log /var/log/squid/access.log audit
 ```
 字段含义（按序）：`时间戳.毫秒 | 耗时ms | 客户端IP | 域账号 | 结果/HTTP码 | 响应字节 | 方法 | URL | Referer | User-Agent`。
 
-日志落地 `/data/squid/logs/access.log`，`logfile_rotate 10` 自动轮转。审计示例行：
+日志落地 `/data/squid/logs/access.log`（Squid 内部 `logfile_rotate 10` 负责编号轮转，需配合宿主机 logrotate 定时触发 `squid -k rotate` 并做压缩与清理，详见「8.1 日志轮转」）。审计示例行：
 ```
 1719999999.123   1234 10.81.2.50 - zhangsan TCP_TUNNEL/200 54321 CONNECT www.google.com:443 - Mozilla/5.0...
 ```
@@ -478,6 +479,46 @@ CID=$(docker ps -q -f name=squid-ldap)
 docker exec -it $CID bash
 ```
 
+### 8.1 日志轮转（access.log / cache.log / store.log）
+
+> ⚠️ **默认不会自动轮转**：以 `squid.conf` 中 `logfile_rotate 10` 为准，Squid **内部负责编号轮转**（`access.log → .0 → .1 … → .9`，保留 10 份）。但 Squid 自身**不会定时触发轮转**，必须外部定时执行 `squid -k rotate` 才生效。若不在宿主机部署轮转机制，access.log 会一直追加写、无上限，可能撑满 `/data` 分区。
+
+项目提供 logrotate 配置 `deploy/logrotate.d/squid-ldap`，部署到宿主机即实现 **每天触发 Squid 内部编号轮转 + 近 3 天明文 / 3 天前压缩 + 保留 14 天**。
+
+> **设计要点**：由于 Squid 用 `logfile_rotate 10` 内部编号轮转（`.0→.9`），而 logrotate 也会 rename 活动日志（`access.log → access.log.1`），两者**不能同时 rename 同一文件**。因此本配置引入隐藏锚点文件 `.logrotate-marker` 作为轮转触发目标——logrotate 轮转这个标记文件来驱动 `postrotate` 脚本，**不接触 Squid 的活动日志**，避免双重轮转冲突。
+
+**部署（在 AL2023 宿主机）：**
+```bash
+# 拷贝配置
+sudo cp deploy/logrotate.d/squid-ldap /etc/logrotate.d/squid-ldap
+sudo chmod 644 /etc/logrotate.d/squid-ldap
+
+# ⚠️ 首次部署必须手动创建锚点文件 (logrotate 不会自动创建)
+#   没有这个文件, logrotate 会跳过整个块, postrotate 永不执行
+sudo touch /data/squid/logs/.logrotate-marker
+sudo chown root:root /data/squid/logs/.logrotate-marker
+
+# 校验语法 (dry run, 不实际轮转)
+sudo logrotate -d /etc/logrotate.d/squid-ldap
+
+# 立即强制执行一次验证效果
+sudo logrotate -fv /etc/logrotate.d/squid-ldap
+ls -lh /data/squid/logs/
+```
+
+**配置要点：**
+- `daily` + `rotate 7`：每天执行一次触发脚本；锚点轮转残留仅保留 7 份（隐藏文件，不影响日志目录）
+- 压缩策略：近 3 天保留明文编号文件（便于实时排查），3 天前及更旧的编号文件由 `postrotate` 里脚本**先用 mtime 重命名为日期后缀**（`access.log.2026-07-13`），再压缩为 `.gz`；14 天前的 `.gz` 自动删除释放空间
+- `postrotate ... squid -k rotate`：触发 Squid **内部编号轮转**（关键，否则 Squid 不会自己轮转，access.log 无限增长）
+
+**手动轮转（不依赖 logrotate 时）：**
+```bash
+docker exec $(docker ps -q -f name=squid-ldap) squid -k rotate
+```
+```
+
+> 注：本方案以 `squid.conf` 中 `logfile_rotate 10` 为准（Squid 内部编号轮转）。修改此项后需重新构建并部署镜像（`VERSION` bump 后 `docker compose build && docker stack deploy ...`）。宿主机 logrotate 配置与容器镜像需同步更新。
+
 **持久化数据位置**：
 
 | 宿主机路径 | 容器内 | 内容 |
@@ -517,7 +558,7 @@ docker exec -it $CID bash
 | 客户端证书不信任 | 确认 `STAR_yourcompany_com.crt` 含完整链；DNS 指向正确主机 |
 | `unsupported external secret` | `external: true` 仅 Swarm 支持；改用 `docker stack deploy`（非 `docker compose up`） |
 | 改配置后不生效 | 版本标签部署: bump VERSION → build → deploy (自动更新); 或临时 `docker service update --force` |
-| `running out of filedescriptors` | `max_filedescriptors` 与 compose `ulimits.nofile` 均设为 65536 |
+| `running out of filedescriptors` | `max_filedescriptors` 与 compose `ulimits.nofile` 均设为 131072 |
 | 找不到 `ext_ldap_group_acl` | **预期行为**——本项目已改用 `memberOf` 嵌入式组校验，不再需要此 helper。组控制通过 `.env` 的 `LDAP_GROUP_DN` 驱动，改 DN 即可调整授权组 |
 | access.log 反复 `BH` / `attempt #N` | Squid 7.x 的 `basic_ldap_auth` 编译后存在**已知协议兼容问题**：始终返回 `BH` 而非标准的 `OK`/`ERR`。entrypoint 已自动生成 **wrapper 脚本** (`basic_ldap_auth_wrapper.sh`) 拦截并转换为正确状态码。若仍出现，检查容器内 wrapper 是否存在且可执行：`ls -la /usr/local/squid/libexec/basic_ldap_auth_wrapper.sh` |
 

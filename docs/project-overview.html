@@ -3,810 +3,773 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Squid LDAP 正向代理 — 项目介绍报告</title>
+<title>Squid LDAP 正向代理 — 项目概述 · 架构设计 · 监控 · 运维手册</title>
 <style>
-  :root {
-    --primary: #0d6efd;
-    --primary-dark: #0b5ed7;
-    --primary-light: #e7f1ff;
-    --success: #198754;
-    --success-light: #d1e7dd;
-    --warning: #fd7e14;
-    --warning-light: #fff3cd;
-    --danger: #dc3545;
-    --danger-light: #f8d7da;
-    --dark: #212529;
-    --gray: #6c757d;
-    --light-gray: #f8f9fa;
-    --border: #dee2e6;
-    --code-bg: #f1f3f5;
-    --shadow: 0 2px 8px rgba(0,0,0,0.08);
+  :root{
+    --primary:#0d6efd;--primary-dark:#0a3d91;--primary-light:#e7f1ff;
+    --success:#198754;--success-light:#d1e7dd;
+    --warning:#fd7e14;--warning-light:#fff3cd;
+    --danger:#dc3545;--danger-light:#f8d7da;
+    --purple:#7048e8;--purple-light:#e5dbff;
+    --dark:#212529;--gray:#6c757d;--light:#f8f9fa;
+    --border:#dee2e6;--code:#f1f3f5;--shadow:0 2px 10px rgba(0,0,0,.08);
   }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-    line-height: 1.7;
-    color: var(--dark);
-    background: var(--light-gray);
-    padding: 0;
-  }
-  .container { max-width: 960px; margin: 0 auto; padding: 40px 24px; }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;line-height:1.75;color:var(--dark);background:var(--light)}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
 
   /* Header */
-  .header {
-    background: linear-gradient(135deg, #0d6efd 0%, #0a3d91 100%);
-    color: white;
-    padding: 48px 24px;
-    text-align: center;
-  }
-  .header h1 { font-size: 2em; margin-bottom: 8px; letter-spacing: 1px; }
-  .header .subtitle { font-size: 1.1em; opacity: 0.9; }
-  .header .meta {
-    margin-top: 16px;
-    display: flex;
-    justify-content: center;
-    gap: 24px;
-    flex-wrap: wrap;
-  }
-  .header .meta span {
-    background: rgba(255,255,255,0.15);
-    padding: 4px 14px;
-    border-radius: 20px;
-    font-size: 0.85em;
-  }
+  .header{background:linear-gradient(135deg,#0d6efd 0%,#0a3d91 100%);color:#fff;padding:52px 24px 44px;text-align:center}
+  .header h1{font-size:2.15em;letter-spacing:.5px;margin-bottom:10px}
+  .header .sub{font-size:1.08em;opacity:.92}
+  .header .meta{margin-top:20px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+  .header .meta span{background:rgba(255,255,255,.15);padding:5px 15px;border-radius:20px;font-size:.84em}
+
+  /* TOC */
+  .toc{background:#fff;border-radius:12px;padding:22px 28px;margin-bottom:24px;box-shadow:var(--shadow)}
+  .toc h2{font-size:1.1em;color:var(--primary-dark);border-bottom:2px solid var(--primary);padding-bottom:8px;margin-bottom:12px}
+  .toc ol{columns:2;column-gap:40px;padding-left:22px;font-size:.92em}
+  .toc li{margin:4px 0;break-inside:avoid}
+  .toc a{color:var(--primary-dark);text-decoration:none}
+  .toc a:hover{text-decoration:underline}
 
   /* Section */
-  .section {
-    background: white;
-    border-radius: 12px;
-    padding: 32px;
-    margin-bottom: 24px;
-    box-shadow: var(--shadow);
-  }
-  .section h2 {
-    font-size: 1.5em;
-    color: var(--primary-dark);
-    border-bottom: 3px solid var(--primary);
-    padding-bottom: 10px;
-    margin-bottom: 20px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .section h2 .icon { font-size: 1.1em; }
-  .section h3 {
-    font-size: 1.15em;
-    color: var(--dark);
-    margin: 20px 0 10px;
-    padding-left: 12px;
-    border-left: 4px solid var(--primary);
-  }
+  .section{background:#fff;border-radius:12px;padding:30px 32px;margin-bottom:24px;box-shadow:var(--shadow)}
+  .section>h2{font-size:1.45em;color:var(--primary-dark);border-bottom:3px solid var(--primary);padding-bottom:10px;margin-bottom:18px;display:flex;align-items:center;gap:10px}
+  h3{font-size:1.12em;margin:24px 0 10px;padding-left:12px;border-left:4px solid var(--primary)}
+  h4{font-size:1em;margin:18px 0 8px;color:var(--primary-dark)}
+  p{margin:8px 0}
+  ul,ol{padding-left:24px;margin:8px 0}
+  li{margin:4px 0}
 
-  /* Cards grid */
-  .grid { display: grid; gap: 16px; margin: 16px 0; }
-  .grid-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-  .grid-3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-  .grid-4 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
-
-  .card {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 16px;
-    transition: transform 0.2s, box-shadow 0.2s;
-  }
-  .card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
-  .card .label { font-size: 0.8em; color: var(--gray); text-transform: uppercase; letter-spacing: 1px; }
-  .card .value { font-size: 1.6em; font-weight: 700; color: var(--primary-dark); margin: 4px 0; }
-  .card .desc { font-size: 0.85em; color: var(--gray); }
-
-  .card.success { border-left: 4px solid var(--success); }
-  .card.warning { border-left: 4px solid var(--warning); }
-  .card.danger { border-left: 4px solid var(--danger); }
-  .card.primary { border-left: 4px solid var(--primary); }
-
-  /* Feature list */
-  .feature-list { list-style: none; }
-  .feature-list li {
-    padding: 8px 0;
-    padding-left: 28px;
-    position: relative;
-  }
-  .feature-list li::before {
-    content: "\2714";
-    position: absolute;
-    left: 0;
-    color: var(--success);
-    font-weight: bold;
-  }
+  /* Grid & cards */
+  .grid{display:grid;gap:14px;margin:14px 0}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  .card{border:1px solid var(--border);border-radius:8px;padding:15px 16px}
+  .card .lbl{font-size:.76em;color:var(--gray);letter-spacing:.5px}
+  .card .val{font-size:1.5em;font-weight:700;color:var(--primary-dark);margin:3px 0}
+  .card .desc{font-size:.82em;color:var(--gray)}
+  .card.p{border-left:4px solid var(--primary)} .card.s{border-left:4px solid var(--success)}
+  .card.w{border-left:4px solid var(--warning)} .card.d{border-left:4px solid var(--danger)}
+  .card.u{border-left:4px solid var(--purple)}
+  .card h4{margin:0 0 6px;border:none;padding:0}
 
   /* Table */
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 12px 0;
-    font-size: 0.9em;
-  }
-  th, td {
-    padding: 10px 14px;
-    text-align: left;
-    border-bottom: 1px solid var(--border);
-  }
-  th {
-    background: var(--primary-light);
-    color: var(--primary-dark);
-    font-weight: 600;
-  }
-  tr:hover td { background: var(--light-gray); }
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.88em}
+  th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}
+  th{background:var(--primary-light);color:var(--primary-dark);font-weight:600}
+  tr:hover td{background:var(--light)}
+  td code,th code{font-size:.92em}
 
-  /* Code block */
-  pre {
-    background: var(--code-bg);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 16px;
-    overflow-x: auto;
-    font-size: 0.85em;
-    line-height: 1.5;
-    margin: 12px 0;
-  }
-  code {
-    font-family: "Cascadia Code", "Fira Code", "Consolas", monospace;
-    background: var(--code-bg);
-    padding: 2px 6px;
-    border-radius: 4px;
-    font-size: 0.9em;
-  }
-  pre code { background: none; padding: 0; }
-
-  /* Architecture diagram */
-  .arch-diagram {
-    background: white;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 24px;
-    margin: 16px 0;
-    text-align: center;
-    overflow-x: auto;
-  }
-
-  /* Badge */
-  .badge {
-    display: inline-block;
-    padding: 3px 10px;
-    border-radius: 12px;
-    font-size: 0.8em;
-    font-weight: 600;
-  }
-  .badge.success { background: var(--success-light); color: var(--success); }
-  .badge.primary { background: var(--primary-light); color: var(--primary-dark); }
-  .badge.warning { background: var(--warning-light); color: var(--warning); }
+  /* Code */
+  pre{background:var(--code);border:1px solid var(--border);border-radius:8px;padding:15px 16px;overflow-x:auto;font-size:.82em;line-height:1.55;margin:10px 0}
+  code{font-family:"Cascadia Code","Fira Code",Consolas,monospace;background:var(--code);padding:2px 6px;border-radius:4px;font-size:.9em}
+  pre code{background:none;padding:0}
 
   /* Alert */
-  .alert {
-    padding: 12px 16px;
-    border-radius: 8px;
-    margin: 12px 0;
-    font-size: 0.9em;
-  }
-  .alert.info { background: var(--primary-light); border-left: 4px solid var(--primary); }
-  .alert.warning { background: var(--warning-light); border-left: 4px solid var(--warning); }
+  .alert{padding:12px 16px;border-radius:8px;margin:12px 0;font-size:.9em}
+  .alert.i{background:var(--primary-light);border-left:4px solid var(--primary)}
+  .alert.w{background:var(--warning-light);border-left:4px solid var(--warning)}
+  .alert.d{background:var(--danger-light);border-left:4px solid var(--danger)}
+  .alert.s{background:var(--success-light);border-left:4px solid var(--success)}
+  .badge{display:inline-block;padding:2px 9px;border-radius:11px;font-size:.76em;font-weight:600;white-space:nowrap}
+  .badge.s{background:var(--success-light);color:var(--success)}
+  .badge.p{background:var(--primary-light);color:var(--primary-dark)}
+  .badge.w{background:var(--warning-light);color:var(--warning)}
+  .badge.d{background:var(--danger-light);color:var(--danger)}
+  .badge.u{background:var(--purple-light);color:var(--purple)}
 
-  /* Monitor dashboard mock */
-  .dashboard {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 12px;
-    margin: 16px 0;
-  }
-  .metric-box {
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 14px;
-    text-align: center;
-  }
-  .metric-box .metric-value { font-size: 1.8em; font-weight: 700; }
-  .metric-box .metric-label { font-size: 0.8em; color: var(--gray); margin-top: 4px; }
-  .metric-box.cpu .metric-value { color: var(--primary); }
-  .metric-box.mem .metric-value { color: var(--success); }
-  .metric-box.conn .metric-value { color: var(--warning); }
-  .metric-box.fd .metric-value { color: var(--danger); }
+  /* Diagram */
+  .diagram{background:#fff;border:1px solid var(--border);border-radius:8px;padding:16px;margin:14px 0;text-align:center;overflow-x:auto}
 
-  /* Footer */
-  .footer {
-    text-align: center;
-    padding: 24px;
-    color: var(--gray);
-    font-size: 0.85em;
-  }
+  /* Metric boxes */
+  .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:14px 0}
+  .metric{border:1px solid var(--border);border-radius:8px;padding:13px;text-align:center}
+  .metric .mv{font-size:1.6em;font-weight:700}
+  .metric .ml{font-size:.78em;color:var(--gray);margin-top:3px}
+  .metric.c .mv{color:var(--primary)} .metric.m .mv{color:var(--success)}
+  .metric.n .mv{color:var(--warning)} .metric.f .mv{color:var(--danger)}
 
-  /* Print */
-  @media print {
-    body { background: white; }
-    .section { box-shadow: none; border: 1px solid var(--border); page-break-inside: avoid; }
-    .header { background: #0d6efd !important; -webkit-print-color-adjust: exact; }
+  /* Checklist */
+  .chk{list-style:none;padding-left:0}
+  .chk li{padding:5px 0 5px 30px;position:relative}
+  .chk li::before{content:"\2610";position:absolute;left:4px;color:var(--primary);font-size:1.1em}
+
+  /* Flow step */
+  .steps{counter-reset:st;list-style:none;padding-left:0}
+  .steps li{position:relative;padding:8px 0 8px 42px;border-left:2px solid var(--primary-light);margin-left:12px}
+  .steps li::before{counter-increment:st;content:counter(st);position:absolute;left:-13px;top:8px;width:26px;height:26px;background:var(--primary);color:#fff;border-radius:50%;text-align:center;line-height:26px;font-size:.8em;font-weight:700}
+
+  .footer{text-align:center;color:var(--gray);font-size:.84em;padding:20px}
+  @media print{
+    body{background:#fff}
+    .section,.toc{box-shadow:none;border:1px solid var(--border);page-break-inside:avoid}
+    .header{background:#0d6efd !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    a{text-decoration:none;color:inherit}
   }
 </style>
 </head>
 <body>
 
-<!-- ═══════════════ Header ═══════════════ -->
 <div class="header">
   <h1>Squid LDAP 正向代理</h1>
-  <p class="subtitle">企业级 HTTPS 正向代理 &mdash; Active Directory 域认证 &mdash; AD 组级访问控制</p>
+  <p class="sub">项目概述 · 系统架构详细设计 · 数据流 · 监控体系 · 日常运维手册</p>
   <div class="meta">
-    <span>版本 1.0.14</span>
-    <span>Squid 7.6</span>
-    <span>Ubuntu 24.04</span>
-    <span>Docker Swarm</span>
-    <span>Amazon Linux 2023 主机</span>
+    <span>文档版本 v1.0</span><span>Squid 7.6 源码编译</span><span>Ubuntu 24.04</span>
+    <span>Docker Swarm</span><span>AD 域认证 + 组授权</span><span>生成日期 2026-12-17</span>
   </div>
 </div>
 
-<div class="container">
+<div class="wrap">
 
-<!-- ═══════════════ 1. 项目概述 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#128202;</span> 项目概述</h2>
+<div class="toc">
+  <h2>目录</h2>
+  <ol>
+    <li><a href="#s1">项目概述</a></li>
+    <li><a href="#s2">系统架构详细设计</a></li>
+    <li><a href="#s3">数据流</a></li>
+    <li><a href="#s4">监控体系设计</a></li>
+    <li><a href="#s5">日常运维指南</a></li>
+    <li><a href="#s6">故障排查手册</a></li>
+    <li><a href="#s7">附录：速查与版本历史</a></li>
+  </ol>
+</div>
 
-  <p>本项目部署了一个基于 <strong>Squid 7.6</strong> 的企业级 HTTPS 正向代理，为内部用户提供受控的互联网访问能力。代理通过 <strong>Active Directory LDAP</strong> 进行用户身份认证，并通过 <strong>AD 组成员校验</strong>实现细粒度访问控制，确保只有授权用户才能使用代理服务。</p>
+<!-- ================= 1 项目概述 ================= -->
+<div class="section" id="s1">
+  <h2>&#128202; 1. 项目概述</h2>
 
-  <div class="grid grid-4">
-    <div class="card primary">
-      <div class="label">代理地址</div>
-      <div class="value">3128</div>
-      <div class="desc">HTTPS / TLS 端口</div>
-    </div>
-    <div class="card success">
-      <div class="label">认证方式</div>
-      <div class="value">LDAP</div>
-      <div class="desc">AD 域账号 + 组校验</div>
-    </div>
-    <div class="card warning">
-      <div class="label">设计容量</div>
-      <div class="value">200</div>
-      <div class="desc">并发用户</div>
-    </div>
-    <div class="card danger">
-      <div class="label">部署模式</div>
-      <div class="value">Swarm</div>
-      <div class="desc">Docker Swarm 容器编排</div>
-    </div>
+  <h3>1.1 一句话定位</h3>
+  <p>基于 <strong>Squid 7.6 源码编译</strong>的企业级 HTTPS 正向代理，以 <strong>Active Directory 域账号</strong>做身份认证、以 <strong>AD 组归属</strong>做授权，对外提供统一、可审计、可追溯的互联网出网通道，面向设计容量 <strong>600 并发用户</strong>（典型为 Kiro / Claude 等桌面 AI 客户端与 CI/CD）。</p>
+
+  <h3>1.2 背景与要解决的问题</h3>
+  <table>
+    <tr><th>痛点</th><th>本项目的解法</th></tr>
+    <tr><td>出网行为不可控、无法追溯到人</td><td>所有请求经代理，access.log 记录域账号 <code>%un</code> + 客户端 IP + 目标 URL + 时间戳</td></tr>
+    <tr><td>需要企业统一身份，不想再建一套账号</td><td>直接复用 AD 域账号（sAMAccountName + 密码），无需独立账号体系</td></tr>
+    <tr><td>需要按人群精细授权、离职可一键撤销</td><td>AD 安全组 <code>gppri.ProxyGroup</code> 作为授权判据，移出组即失效</td></tr>
+    <tr><td>Chromium / Electron / Kiro（BoringSSL）与 TLS 1.3 握手重置</td><td>通过 OPENSSL_CONF 全局强制 TLS 1.2 + NO_TICKET 兼容</td></tr>
+    <tr><td>Squid 7.6 的 LDAP helper 协议兼容缺陷</td><td>wrapper 将 BH 转为标准 OK/ERR，长运行循环转发</td></tr>
+    <tr><td>老 AD 域控 LDAPS(636) 握手不兼容</td><td>生产改用明文 LDAP 389，镜像内置 SECLEVEL=1 以备切换</td></tr>
+  </table>
+
+  <h3>1.3 核心能力</h3>
+  <div class="grid g4">
+    <div class="card p"><div class="lbl">代理监听</div><div class="val">TLS 3128</div><div class="desc">https_port，通配证书</div></div>
+    <div class="card s"><div class="lbl">认证</div><div class="val">AD LDAP</div><div class="desc">用户名 + 密码校验</div></div>
+    <div class="card u"><div class="lbl">授权</div><div class="val">AD 组</div><div class="desc">memberOf 独立校验</div></div>
+    <div class="card w"><div class="lbl">设计容量</div><div class="val">600</div><div class="desc">并发用户</div></div>
   </div>
-
-  <h3>核心价值</h3>
-  <ul class="feature-list">
-    <li><strong>统一出口管控</strong>：所有出站流量经过代理，可审计、可追溯</li>
-    <li><strong>域账号集成</strong>：用户使用现有 AD 域账号认证，无需额外账号体系</li>
-    <li><strong>组级授权</strong>：通过 AD 组 <code>gppri.ProxyGroup</code> 控制谁可使用代理</li>
-    <li><strong>全链路加密</strong>：客户端到代理走 TLS 1.2，代理到目标走 HTTPS 隧道（CONNECT）</li>
-    <li><strong>审计合规</strong>：访问日志记录域账号、客户端 IP、目标 URL、时间戳，满足审计要求</li>
-    <li><strong>BoringSSL 兼容</strong>：专门解决 Chromium / Electron / Kiro 客户端的 TLS 1.3 握手问题</li>
+  <ul>
+    <li><strong>统一出口</strong>：出站流量集中经过代理，可审计、可限速、可加黑白名单。</li>
+    <li><strong>认证 / 授权分离</strong>：密码正确只是第一步，还必须在 AD 组内，且授权阶段不回退绑定，无法绕过。</li>
+    <li><strong>全链路加密</strong>：客户端 ↔ 代理走 TLS 1.2；代理 ↔ 目标走 HTTPS CONNECT 隧道，Squid 只转密文。</li>
+    <li><strong>密码零落地</strong>：绑定账号密码存于 Docker Swarm Secret，不进 .env / 镜像 / 进程参数 / 配置。</li>
+    <li><strong>动态配置</strong>：entrypoint 依据 .env 每次启动生成 TLS / 认证 / 授权 / 访问控制配置，改环境变量重启即生效。</li>
+    <li><strong>审计合规</strong>：自定义 logformat 含域账号，配合 SIEM 外发满足审计要求。</li>
   </ul>
+
+  <h3>1.4 技术栈与关键指标</h3>
+  <table>
+    <tr><th>层面</th><th>技术 / 值</th><th>说明</th></tr>
+    <tr><td>代理内核</td><td>Squid 7.6（源码编译）</td><td><code>--with-openssl --enable-auth-basic=LDAP</code>，禁用 Digest/NTLM/Negotiate</td></tr>
+    <tr><td>基础镜像</td><td>ubuntu:24.04 (noble)</td><td>支持至 2029；编译完成后 purge 构建依赖，镜像精简</td></tr>
+    <tr><td>编排</td><td>Docker Swarm（单节点）</td><td>external Secret 依赖 Swarm；版本标签驱动滚动更新</td></tr>
+    <tr><td>宿主机</td><td>Amazon Linux 2023</td><td>Docker Engine + Swarm；与容器内 OS 解耦</td></tr>
+    <tr><td>认证协议</td><td>HTTP Basic → LDAP 389</td><td>明文内网；可切 ldaps://636（SECLEVEL=1 兼容老 AD）</td></tr>
+    <tr><td>资源上限</td><td>8 GB 内存 / 6 核 CPU</td><td>常态内存 4.5–5.5 GB，CPU 留 2 核给系统</td></tr>
+    <tr><td>缓存</td><td>cache_mem 4 GB + cache_dir ufs 20 GB</td><td>HTTPS 隧道不缓存，缓存主要用于明文 HTTP</td></tr>
+    <tr><td>文件描述符</td><td>131072</td><td>squid.conf 与 compose ulimits 双处抬高</td></tr>
+    <tr><td>网络</td><td>overlay，MTU 1400</td><td>规避路径 MTU 1438 瓶颈导致的大包静默丢弃</td></tr>
+  </table>
+
+  <div class="alert i">
+    <strong>占位符说明</strong>：本文命令示例沿用仓库占位符 <code>yourcompany.com</code> / <code>&lt;LDAP_SERVER_IP&gt;</code> / <code>BIND_ACCOUNT</code>。现场实际域名、DN、IP 以生产 <code>.env</code> 为准——历史记录中现场为 <code>envisioniam.com</code>、授权组 <code>gppri.AIProxy</code>、LDAP <code>10.93.64.61:389</code>，运维时请逐项核对，切勿直接照抄占位符。
+  </div>
 </div>
 
-<!-- ═══════════════ 2. 系统架构 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#128736;</span> 系统架构</h2>
+<!-- ================= 2 架构 ================= -->
+<div class="section" id="s2">
+  <h2>&#128736; 2. 系统架构详细设计</h2>
 
-  <div class="arch-diagram">
-    <svg width="860" height="420" viewBox="0 0 860 420" xmlns="http://www.w3.org/2000/svg">
-      <!-- Styles -->
+  <h3>2.1 总体架构图</h3>
+  <div class="diagram">
+    <svg width="960" height="510" viewBox="0 0 960 510" xmlns="http://www.w3.org/2000/svg">
       <defs>
-        <marker id="arrow" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
-          <polygon points="0 0, 10 3.5, 0 7" fill="#0d6efd"/>
-        </marker>
-        <linearGradient id="squidGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" style="stop-color:#0d6efd;stop-opacity:1"/>
-          <stop offset="100%" style="stop-color:#0a3d91;stop-opacity:1"/>
-        </linearGradient>
+        <marker id="ar" markerWidth="10" markerHeight="8" refX="10" refY="4" orient="auto"><polygon points="0 0,10 4,0 8" fill="#0d6efd"/></marker>
+        <marker id="ag" markerWidth="10" markerHeight="8" refX="10" refY="4" orient="auto"><polygon points="0 0,10 4,0 8" fill="#198754"/></marker>
+        <marker id="ao" markerWidth="10" markerHeight="8" refX="10" refY="4" orient="auto"><polygon points="0 0,10 4,0 8" fill="#fd7e14"/></marker>
+        <linearGradient id="sq" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d6efd"/><stop offset="1" stop-color="#0a3d91"/></linearGradient>
       </defs>
-
-      <!-- Client -->
-      <rect x="20" y="160" width="130" height="70" rx="10" fill="#e7f1ff" stroke="#0d6efd" stroke-width="2"/>
-      <text x="85" y="190" text-anchor="middle" font-size="14" font-weight="bold" fill="#0d6efd">Kiro / 浏览器</text>
-      <text x="85" y="208" text-anchor="middle" font-size="11" fill="#6c757d">Chromium / Electron</text>
-      <text x="85" y="222" text-anchor="middle" font-size="11" fill="#6c757d">BoringSSL</text>
-
-      <!-- Arrow: Client -> Proxy -->
-      <line x1="150" y1="195" x2="250" y2="195" stroke="#0d6efd" stroke-width="2" marker-end="url(#arrow)"/>
-      <text x="200" y="180" text-anchor="middle" font-size="10" fill="#0d6efd">HTTPS</text>
-      <text x="200" y="212" text-anchor="middle" font-size="10" fill="#6c757d">TLS 1.2</text>
-
-      <!-- Proxy Container -->
-      <rect x="260" y="80" width="280" height="280" rx="12" fill="#f8f9fa" stroke="#0d6efd" stroke-width="2" stroke-dasharray="6,3"/>
-      <text x="400" y="105" text-anchor="middle" font-size="13" font-weight="bold" fill="#0a3d91">Docker Swarm 容器</text>
-
-      <!-- Squid -->
-      <rect x="300" y="130" width="200" height="60" rx="8" fill="url(#squidGrad)" stroke="none"/>
-      <text x="400" y="155" text-anchor="middle" font-size="15" font-weight="bold" fill="white">Squid 7.6</text>
-      <text x="400" y="173" text-anchor="middle" font-size="11" fill="rgba(255,255,255,0.85)">https_port 3128</text>
-
-      <!-- Auth Helper -->
-      <rect x="300" y="215" width="200" height="45" rx="6" fill="#d1e7dd" stroke="#198754" stroke-width="1.5"/>
-      <text x="400" y="234" text-anchor="middle" font-size="12" font-weight="bold" fill="#198754">basic_ldap_auth wrapper</text>
-      <text x="400" y="250" text-anchor="middle" font-size="10" fill="#198754">60 子进程 &middot; 长运行循环</text>
-
-      <!-- Arrow: Squid -> Helper -->
-      <line x1="400" y1="190" x2="400" y2="215" stroke="#198754" stroke-width="1.5" marker-end="url(#arrow)"/>
-      <text x="430" y="206" font-size="9" fill="#198754">认证请求</text>
-
+      <!-- client -->
+      <rect x="20" y="180" width="140" height="86" rx="10" fill="#e7f1ff" stroke="#0d6efd" stroke-width="2"/>
+      <text x="90" y="210" text-anchor="middle" font-size="14" font-weight="bold" fill="#0d6efd">AI 客户端 / 浏览器</text>
+      <text x="90" y="230" text-anchor="middle" font-size="10" fill="#6c757d">Kiro / Claude / curl</text>
+      <text x="90" y="246" text-anchor="middle" font-size="10" fill="#6c757d">BoringSSL</text>
+      <line x1="160" y1="223" x2="250" y2="223" stroke="#0d6efd" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="205" y="208" text-anchor="middle" font-size="10" fill="#0d6efd">HTTPS :3128</text>
+      <text x="205" y="243" text-anchor="middle" font-size="10" fill="#6c757d">TLS 1.2</text>
+      <!-- container -->
+      <rect x="255" y="60" width="430" height="410" rx="12" fill="#f8f9fa" stroke="#0d6efd" stroke-width="2" stroke-dasharray="7,4"/>
+      <text x="470" y="86" text-anchor="middle" font-size="13" font-weight="bold" fill="#0a3d91">Docker Swarm 容器 squid-ldap（8G / 6C）</text>
+      <!-- squid -->
+      <rect x="350" y="110" width="240" height="66" rx="8" fill="url(#sq)"/>
+      <text x="470" y="138" text-anchor="middle" font-size="15" font-weight="bold" fill="#fff">Squid 7.6 主进程</text>
+      <text x="470" y="158" text-anchor="middle" font-size="10" fill="rgba(255,255,255,.85)">https_port 3128 · 访问控制链 · CONNECT</text>
+      <!-- auth wrapper -->
+      <rect x="300" y="215" width="215" height="58" rx="7" fill="#d1e7dd" stroke="#198754" stroke-width="1.5"/>
+      <text x="407" y="237" text-anchor="middle" font-size="12" font-weight="bold" fill="#198754">认证：basic_ldap_auth wrapper</text>
+      <text x="407" y="256" text-anchor="middle" font-size="10" fill="#198754">BH→OK/ERR · 100 子进程</text>
+      <!-- group helper -->
+      <rect x="300" y="300" width="215" height="58" rx="7" fill="#e5dbff" stroke="#7048e8" stroke-width="1.5"/>
+      <text x="407" y="322" text-anchor="middle" font-size="12" font-weight="bold" fill="#7048e8">授权：ldap_group_check.sh</text>
+      <text x="407" y="341" text-anchor="middle" font-size="10" fill="#7048e8">查 memberOf · 10 子进程</text>
+      <line x1="470" y1="176" x2="430" y2="215" stroke="#198754" stroke-width="1.5" marker-end="url(#ag)"/>
+      <line x1="430" y1="273" x2="430" y2="300" stroke="#7048e8" stroke-width="1.5" marker-end="url(#ag)"/>
+      <text x="440" y="200" font-size="9" fill="#198754">① 校验密码</text>
+      <text x="440" y="288" font-size="9" fill="#7048e8">② 校验组</text>
+      <!-- secret -->
+      <rect x="555" y="300" width="115" height="58" rx="7" fill="#f8d7da" stroke="#dc3545" stroke-width="1.5"/>
+      <text x="612" y="322" text-anchor="middle" font-size="11" font-weight="bold" fill="#dc3545">Swarm Secret</text>
+      <text x="612" y="341" text-anchor="middle" font-size="10" fill="#dc3545">/run/secrets/ldap_bind</text>
+      <line x1="555" y1="329" x2="515" y2="329" stroke="#dc3545" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#ar)"/>
+      <!-- logs -->
+      <rect x="300" y="395" width="370" height="52" rx="7" fill="#f1f3f5" stroke="#6c757d"/>
+      <text x="485" y="417" text-anchor="middle" font-size="11" fill="#495057">/data/squid/logs → access.log (审计) · cache.log · store.log</text>
+      <text x="485" y="435" text-anchor="middle" font-size="10" fill="#6c757d">/data/squid/{cache,ssl,config} → 缓存 / 证书 / 运行时配置</text>
       <!-- AD -->
-      <rect x="300" y="285" width="200" height="50" rx="6" fill="#fff3cd" stroke="#fd7e14" stroke-width="1.5"/>
-      <text x="400" y="305" text-anchor="middle" font-size="12" font-weight="bold" fill="#fd7e14">Active Directory</text>
-      <text x="400" y="321" text-anchor="middle" font-size="10" fill="#fd7e14"><LDAP_SERVER_IP>:389 &middot; LDAP</text>
-
-      <!-- Arrow: Helper -> AD -->
-      <line x1="400" y1="260" x2="400" y2="285" stroke="#fd7e14" stroke-width="1.5" marker-end="url(#arrow)"/>
-      <text x="430" y="276" font-size="9" fill="#fd7e14">bind + search</text>
-
-      <!-- Group Auth Helper (ldap_group_check.sh) -->
-      <rect x="25" y="265" width="205" height="62" rx="6" fill="#d1e7dd" stroke="#198754" stroke-width="1.5"/>
-      <text x="127" y="293" text-anchor="middle" font-size="12" font-weight="bold" fill="#198754">ldap_group_check.sh</text>
-      <text x="127" y="311" text-anchor="middle" font-size="10" fill="#198754">查 memberOf 组校验</text>
-
-      <!-- Arrow: Squid -> Group Auth Helper -->
-      <line x1="300" y1="172" x2="230" y2="287" stroke="#198754" stroke-width="1.5" marker-end="url(#arrow)"/>
-      <text x="248" y="232" text-anchor="middle" font-size="9" fill="#198754">组授权请求</text>
-
-      <!-- Arrow: Proxy -> Internet -->
-      <line x1="540" y1="160" x2="640" y2="160" stroke="#0d6efd" stroke-width="2" marker-end="url(#arrow)"/>
-      <text x="590" y="148" text-anchor="middle" font-size="10" fill="#0d6efd">CONNECT</text>
-      <text x="590" y="176" text-anchor="middle" font-size="10" fill="#6c757d">HTTPS 隧道</text>
-
-      <!-- Internet -->
-      <rect x="650" y="125" width="140" height="70" rx="10" fill="#e7f1ff" stroke="#0d6efd" stroke-width="2"/>
-      <text x="720" y="155" text-anchor="middle" font-size="14" font-weight="bold" fill="#0d6efd">互联网目标</text>
-      <text x="720" y="173" text-anchor="middle" font-size="11" fill="#6c757d">app.kiro.dev</text>
-      <text x="720" y="187" text-anchor="middle" font-size="11" fill="#6c757d">其他 HTTPS 站点</text>
-
-      <!-- Logs -->
-      <rect x="300" y="350" width="200" height="40" rx="6" fill="#f1f3f5" stroke="#6c757d" stroke-width="1"/>
-      <text x="400" y="375" text-anchor="middle" font-size="11" fill="#6c757d">access.log + cache.log</text>
-
-      <!-- Secrets -->
-      <rect x="570" y="260" width="130" height="50" rx="6" fill="#f8d7da" stroke="#dc3545" stroke-width="1.5"/>
-      <text x="635" y="280" text-anchor="middle" font-size="11" font-weight="bold" fill="#dc3545">Docker Secret</text>
-      <text x="635" y="296" text-anchor="middle" font-size="10" fill="#dc3545">proxy_passwd</text>
-      <line x1="540" y1="280" x2="570" y2="280" stroke="#dc3545" stroke-width="1.5" stroke-dasharray="4,2" marker-end="url(#arrow)"/>
+      <rect x="715" y="215" width="215" height="143" rx="10" fill="#fff3cd" stroke="#fd7e14" stroke-width="2"/>
+      <text x="822" y="245" text-anchor="middle" font-size="14" font-weight="bold" fill="#fd7e14">Active Directory</text>
+      <text x="822" y="268" text-anchor="middle" font-size="11" fill="#b25e09">yourcompany.com · LDAP :389</text>
+      <line x1="822" y1="284" x2="722" y2="284" stroke="#fd7e14" stroke-width="1"/>
+      <text x="822" y="304" text-anchor="middle" font-size="10" fill="#b25e09">绑定账号（只读）</text>
+      <text x="822" y="322" text-anchor="middle" font-size="10" fill="#b25e09">用户对象 + memberOf 属性</text>
+      <text x="822" y="340" text-anchor="middle" font-size="10" fill="#b25e09">组 gppri.ProxyGroup</text>
+      <line x1="515" y1="244" x2="715" y2="244" stroke="#fd7e14" stroke-width="1.5" marker-end="url(#ao)"/>
+      <line x1="515" y1="329" x2="715" y2="329" stroke="#fd7e14" stroke-width="1.5" marker-end="url(#ao)"/>
+      <!-- internet -->
+      <rect x="715" y="60" width="215" height="70" rx="10" fill="#e7f1ff" stroke="#0d6efd" stroke-width="2"/>
+      <text x="822" y="88" text-anchor="middle" font-size="14" font-weight="bold" fill="#0d6efd">互联网目标</text>
+      <text x="822" y="108" text-anchor="middle" font-size="10" fill="#6c757d">CONNECT 隧道 · 端到端加密</text>
+      <line x1="590" y1="140" x2="715" y2="100" stroke="#0d6efd" stroke-width="2" marker-end="url(#ar)"/>
+      <text x="660" y="112" font-size="10" fill="#0d6efd">③ 放行后建隧道</text>
     </svg>
   </div>
 
-  <h3>数据流说明</h3>
+  <h3>2.2 组件清单与职责</h3>
   <table>
-    <tr><th>步骤</th><th>描述</th><th>协议</th></tr>
-    <tr><td>1</td><td>客户端配置代理 <code>https://proxy.yourcompany.com:3128</code>，发起 HTTPS 代理请求</td><td>TLS 1.2</td></tr>
-    <tr><td>2</td><td>Squid 收到请求，向客户端返回 <code>407 Proxy Authentication Required</code> 挑战</td><td>HTTP 407</td></tr>
-    <tr><td>3</td><td>客户端提交域账号密码（Basic Auth），Squid 转发给 basic_ldap_auth wrapper</td><td>stdin/stdout</td></tr>
-    <tr><td>4</td><td>wrapper 调用 <code>basic_ldap_auth</code> 连接 AD 域控，校验 <strong>用户名+密码</strong>（仅认证，不查组）</td><td>LDAP 389</td></tr>
-    <tr><td>5</td><td>Squid 再调用 <code>ldap_group_check.sh</code>（external ACL 脚本）查询用户 <code>memberOf</code> 属性，校验是否属于 <code>gppri.ProxyGroup</code> 组（独立授权）</td><td>LDAP 389</td></tr>
-    <tr><td>6</td><td>认证通过 <strong>且</strong> 在组内 &rarr; 返回 OK；否则返回 ERR &rarr; 拒绝</td><td>OK/ERR</td></tr>
-    <tr><td>6</td><td>认证通过后，Squid 建立 CONNECT 隧道，以 <code>squid</code> 用户身份直连目标服务器</td><td>HTTPS CONNECT</td></tr>
-    <tr><td>7</td><td>隧道建立，客户端与目标服务器端到端加密通信，Squid 仅转发密文</td><td>TLS 隧道</td></tr>
-  </table>
-</div>
-
-<!-- ═══════════════ 3. 安全性 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#128274;</span> 安全性设计</h2>
-
-  <div class="grid grid-2">
-    <div class="card success">
-      <h3 style="border:none; margin:0; padding:0; color:var(--success)">&#128273; 传输加密</h3>
-      <ul class="feature-list" style="margin-top:8px">
-        <li>客户端到代理：TLS 1.2 强制（禁用 1.0/1.1/1.3）</li>
-        <li>代理到目标：HTTPS CONNECT 隧道，端到端加密</li>
-        <li>OPENSSL_CONF 全局 MaxProtocol=TLSv1.2，兼容 BoringSSL</li>
-        <li>NO_TICKET 禁用 Session Ticket，避免 RST</li>
-      </ul>
-    </div>
-    <div class="card primary">
-      <h3 style="border:none; margin:0; padding:0; color:var(--primary-dark)">&#128100; 身份认证</h3>
-      <ul class="feature-list" style="margin-top:8px">
-        <li>AD 域账号认证（basic_ldap_auth，仅校验用户名+密码）</li>
-        <li>组授权由 <code>ldap_group_check.sh</code> 脚本独立校验（external ACL，ldapsearch 查 memberOf），<strong>不回退绑定，限制可靠</strong></li>
-        <li>仅 <code>gppri.ProxyGroup</code> 组成员可使用代理（认证+授权双通过才放行）</li>
-        <li>认证缓存 TTL 30 天，减少 AD 查询压力与 Kiro 多域名并发的间歇 407</li>
-      </ul>
-    </div>
-    <div class="card warning">
-      <h3 style="border:none; margin:0; padding:0; color:var(--warning)">&#128737; 密码安全</h3>
-      <ul class="feature-list" style="margin-top:8px">
-        <li>绑定账号密码通过 Docker Secret 注入</li>
-        <li>密码不在 .env / 镜像 / 进程参数中出现</li>
-        <li>Secret 以文件挂载（/run/secrets/ldap_bind），权限 0444</li>
-        <li>绑定账号 BIND_ACCOUNT 仅用于搜索，不修改 AD</li>
-      </ul>
-    </div>
-    <div class="card danger">
-      <h3 style="border:none; margin:0; padding:0; color:var(--danger)">&#128737; 运行安全</h3>
-      <ul class="feature-list" style="margin-top:8px">
-        <li>Squid 以非特权用户 <code>squid</code> 运行</li>
-        <li><code>forwarded_for delete</code>：不泄露客户端真实 IP</li>
-        <li>Safe_ports ACL：拦截明显非法端口</li>
-        <li>访问控制链：端口安全 &rarr; 管理协议 &rarr; 自定义规则 &rarr; 认证放行 &rarr; 兜底拒绝</li>
-      </ul>
-    </div>
-  </div>
-
-  <h3>访问控制链（http_access 评估顺序）</h3>
-  <table>
-    <tr><th>顺序</th><th>规则</th><th>作用</th></tr>
-    <tr><td>1</td><td><code>deny !Safe_ports</code></td><td>拒绝非安全端口（仅放行 80/443/21/70/210/1025-65535）</td></tr>
-    <tr><td>2</td><td><code>allow localhost manager</code></td><td>仅本机可访问缓存管理协议</td></tr>
-    <tr><td>3</td><td><code>deny manager</code></td><td>拒绝外部管理协议请求</td></tr>
-    <tr><td>4</td><td><code>include 20-acl.conf</code></td><td>用户自定义黑白名单 / 时间段 / 限速（可热改）</td></tr>
-    <tr><td>5</td><td><code>allow authenticated proxy_group</code></td><td>认证通过 <strong>且</strong> 属于 gppri.ProxyGroup 组 &rarr; 放行</td></tr>
-    <tr><td>6</td><td><code>deny all</code></td><td>终极兜底：未认证 &rarr; 407 挑战 &rarr; 拒绝</td></tr>
+    <tr><th>组件</th><th>位置</th><th>职责</th><th>关键参数</th></tr>
+    <tr><td>Squid 主进程</td><td><code>/usr/local/squid/sbin/squid</code></td><td>监听、ACL 评估、隧道转发、日志</td><td><code>-N -d 1</code> 前台运行</td></tr>
+    <tr><td>认证 wrapper</td><td><code>/usr/local/squid/libexec/basic_ldap_auth_wrapper.sh</code></td><td>把 Squid 7.6 的 BH 输出转为 OK/ERR；长运行循环</td><td>entrypoint 启动时生成</td></tr>
+    <tr><td>认证 helper</td><td><code>basic_ldap_auth</code></td><td>连接 AD 校验 sAMAccountName + 密码（不查组）</td><td><code>-v 3 -b BASE -D BIND -W FILE -f FILTER</code></td></tr>
+    <tr><td>授权 helper</td><td><code>ldap_group_check.sh</code></td><td>ldapsearch 查用户 memberOf 是否含目标组 DN</td><td><code>external_acl_type ldap_group children=10 ttl=300</code></td></tr>
+    <tr><td>组 helper 备胎</td><td><code>ext_ldap_group_acl</code></td><td>编译版，脚本版不可用时回退（AD 下易 Operations error）</td><td>脚本版优先</td></tr>
+    <tr><td>入口脚本</td><td><code>/usr/local/bin/entrypoint.sh</code></td><td>探测路径 → 生成 4 类配置 → 初始化缓存 → 前台拉起 Squid</td><td>见 2.6</td></tr>
+    <tr><td>运行时配置</td><td><code>/etc/squid/conf.d/*.conf</code></td><td>由 entrypoint 生成，持久化到宿主机 <code>/data/squid/config</code></td><td>10-tls / 10-ldap-auth / 30-access 每次启动重写</td></tr>
+    <tr><td>OpenSSL 配置</td><td><code>/etc/squid/conf.d/openssl-squid.cnf</code></td><td>全局 MaxProtocol=TLSv1.2，兼容 BoringSSL</td><td><code>OPENSSL_CONF</code> 注入</td></tr>
+    <tr><td>Swarm Secret</td><td><code>/run/secrets/ldap_bind</code></td><td>绑定账号密码，Squid 以 <code>-W</code> 读文件</td><td>权限 0444，不落明文</td></tr>
   </table>
 
-  <div class="alert info">
-    <strong>审计日志</strong>：access.log 记录 <code>时间戳 | 耗时 | 客户端IP | 域账号 | 结果/HTTP码 | 响应字节 | 方法 | 完整URL | Referer | User-Agent</code>，满足企业审计合规要求。
-  </div>
-</div>
-
-<!-- ═══════════════ 4. 功能性 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#9881;</span> 功能特性</h2>
-
-  <div class="grid grid-2">
-    <div class="card primary">
-      <div class="label">核心代理</div>
-      <h3 style="border:none; margin:8px 0; padding:0">HTTPS 正向代理</h3>
-      <p style="font-size:0.85em; color:var(--gray)">支持 HTTP 和 HTTPS 目标站点；HTTPS 走 CONNECT 隧道，Squid 仅转发密文不解密</p>
-    </div>
-    <div class="card success">
-      <div class="label">认证授权</div>
-      <h3 style="border:none; margin:8px 0; padding:0">AD 域账号 + 组控制</h3>
-      <p style="font-size:0.85em; color:var(--gray)">认证（basic_ldap_auth）与授权（ldap_group_check.sh 脚本查 memberOf）分离；仅 gppri.ProxyGroup 组成员可用代理，限制可靠不被绕过</p>
-    </div>
-    <div class="card warning">
-      <div class="label">缓存</div>
-      <h3 style="border:none; margin:8px 0; padding:0">Web 缓存加速</h3>
-      <p style="font-size:0.85em; color:var(--gray)">2GB 内存缓存 + 10GB 磁盘缓存；HTTPS 隧道不缓存，HTTP 目标可缓存</p>
-    </div>
-    <div class="card danger">
-      <div class="label">自定义规则</div>
-      <h3 style="border:none; margin:8px 0; padding:0">黑白名单 / 限速</h3>
-      <p style="font-size:0.85em; color:var(--gray)">20-acl.conf 支持热改黑白名单、时间段控制、限速规则，<code>squid -k reconfigure</code> 即时生效</p>
-    </div>
+  <h3>2.3 容器内部进程模型</h3>
+  <p>容器启动后是一个主进程 + 两个 helper 进程池。Squid 通过 <code>stdin/stdout</code> 与 helper 通信，每个 helper 必须<strong>长驻循环</strong>——一次性退出会被 Squid 判定为 helper 崩溃，造成间歇认证失败（典型表现：CONNECT 隧道建立了但上游流量挂死）。</p>
+  <div class="grid g3">
+    <div class="card p"><h4>Squid 主进程</h4><div class="desc">处理连接、TLS 握手、ACL 链、CONNECT 隧道与日志写入；吃单核为主。</div></div>
+    <div class="card s"><h4>认证进程池</h4><div class="desc"><code>children=100 startup=10 idle=2</code>；basic helper 串行处理，子进程太少会在登录洪峰排队。</div></div>
+    <div class="card u"><h4>授权进程池</h4><div class="desc"><code>children=10 ttl=300</code>；结果缓存 5 分钟，降低 ldapsearch 查询压力。</div></div>
   </div>
 
-  <h3>BoringSSL 兼容性（专有修复）</h3>
-  <p>Chromium / Electron / Kiro 使用 BoringSSL，与 Squid 7.6 (OpenSSL 3) 的 TLS 1.3 握手存在兼容性问题，导致 <code>errno=104</code> 连接重置。本项目通过以下方式解决：</p>
-  <ul class="feature-list">
-    <li><code>OPENSSL_CONF</code> 全局设置 <code>MaxProtocol=TLSv1.2</code>，从库层面禁用 TLS 1.3</li>
-    <li><code>tls-min-version=1.2</code> + <code>tls-options=NO_TLSv1,NO_TLSv1_1,NO_SSLv3</code> 辅助声明</li>
-    <li><code>NO_TICKET</code> 禁用 Session Ticket，避免 ticket 失败导致 RST</li>
-    <li>Cipher 优先 ECDHE-RSA（证书为 RSA），兼容 AES-GCM + CHACHA20</li>
+  <h3>2.4 认证与授权分离设计（核心）</h3>
+  <div class="alert d">
+    <strong>为什么不能把 memberOf 内嵌进认证过滤器？</strong> 早期版本在 <code>basic_ldap_auth -f</code> 里写入 <code>(&(sAMAccountName=%s)(memberOf=组DN))</code> 想一步完成认证+授权。但 <code>basic_ldap_auth</code> 在「按过滤器搜不到用户」时会<strong>回退到直接用用户名做 LDAP 绑定</strong>，回退成功即返回 OK —— 不在组的用户也能通过。因此必须把授权独立出来。
+  </div>
+  <table>
+    <tr><th>方案</th><th>实现</th><th>可靠性</th><th>失败表现</th><th>结论</th></tr>
+    <tr><td>废弃：memberOf 内嵌</td><td>basic_ldap_auth 过滤器内嵌</td><td><span class="badge d">回退绑定可绕过</span></td><td>407 伪装</td><td>不可接受</td></tr>
+    <tr><td>编译版 ext_ldap_group_acl</td><td>Squid 原生 C helper</td><td><span class="badge w">AD 下易 Operations error</span></td><td>403</td><td>作为回退</td></tr>
+    <tr><td><strong>采用：ldap_group_check.sh</strong></td><td>bash + ldapsearch 查 memberOf</td><td><span class="badge s">稳定，不回退绑定</span></td><td>403</td><td>首选</td></tr>
+  </table>
+  <p><strong>放行条件</strong>：<code>http_access allow authenticated proxy_group</code> —— 认证通过（密码正确）<strong>且</strong>授权通过（在组内）才放行。用户不在组 → 授权 helper 返回 ERR → 403，且不泄露"不在组"这一信息给客户端。</p>
+  <p><strong>组嵌套</strong>：AD 的 <code>memberOf</code> 在启用 <code>LDAP_MATCHING_RULE_IN_CHAIN</code> 时自动包含嵌套组成员，无需额外处理。</p>
+
+  <h3>2.5 TLS 监听与 BoringSSL 兼容设计</h3>
+  <p>Chromium / Electron / Kiro 使用 BoringSSL，与 Squid 7.6（OpenSSL 3）的 TLS 1.3 握手存在兼容性问题（<code>errno=104</code> 连接重置）。项目做了四层处理：</p>
+  <ul>
+    <li><strong>库层</strong>：<code>OPENSSL_CONF</code> 设 <code>MaxProtocol=TLSv1.2</code>，全局禁用 TLS 1.3（因 Squid 的 <code>tls-options=NO_TLSv1_3</code> 在当前 OpenSSL 构建下不生效）。</li>
+    <li><strong>监听层</strong>：<code>tls-min-version=1.2</code> + <code>tls-options=NO_TLSv1,NO_TLSv1_1,NO_SSLv3</code>。</li>
+    <li><strong>会话层</strong>：<code>options=NO_TICKET</code> 禁用 Session Ticket，避免 ticket 失败导致 RST。</li>
+    <li><strong>套件层</strong>：cipher 优先 ECDHE-RSA（证书为 RSA），兼容 AES-GCM + CHACHA20；<code>sslflags=DELAYED_AUTH</code> 延迟证书校验。</li>
   </ul>
-
-  <h3>basic_ldap_auth Wrapper（专有修复）</h3>
-  <p>Squid 7.6 的 <code>basic_ldap_auth</code> 存在已知问题：无论认证成功或失败均返回 <code>BH</code> 而非标准 <code>OK/ERR</code>。项目包含一个 wrapper 脚本，将 BH+Success 转为 OK，BH+错误转为 ERR。关键设计：</p>
-  <ul class="feature-list">
-    <li><strong>长运行循环</strong>：<code>while IFS= read -r line</code> 持续读取 stdin，符合 Squid helper 协议</li>
-    <li>Success 关键词判定放行，不依赖精确消息格式</li>
-    <li>错误时返回 ERR 并 continue，不退出进程</li>
-  </ul>
-
-  <h3>ldap_group_check.sh 组授权（专有修复）</h3>
-  <p>Squid 7.6 自带的编译版 <code>ext_ldap_group_acl</code> 在 AD 环境下反复报 <code>Operations error</code>（组对象搜索对 distinguishedName/member 属性、base DN、搜索权限要求苛刻）。项目改用脚本版 <code>ldap_group_check.sh</code> 实现组授权，逻辑更可靠：</p>
-  <ul class="feature-list">
-    <li><strong>搜 user 对象查 memberOf</strong>：过滤器 <code>(&(sAMAccountName=用户名)(memberOf=组DN)(objectClass=user))</code>，memberOf 是 AD 用户普通可搜索属性</li>
-    <li><strong>长运行循环</strong>：stdin 读用户名（Squid %LOGIN），符合 external ACL 协议</li>
-    <li><strong>组 DN 通过 -g 参数传入</strong>：与编译版参数格式隔离，避免误用导致 helper 崩溃</li>
-    <li><strong>输出 OK/ERR</strong>：在组内放行，不在组内拒绝（不回退绑定）</li>
-  </ul>
-</div>
-
-<!-- ═══════════════ 5. 容量与性能 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#128640;</span> 容量与性能</h2>
-
-  <div class="grid grid-4">
-    <div class="card primary">
-      <div class="label">设计并发</div>
-      <div class="value">200</div>
-      <div class="desc">并发用户</div>
-    </div>
-    <div class="card success">
-      <div class="label">Helper 子进程</div>
-      <div class="value">60</div>
-      <div class="desc">LDAP 认证进程</div>
-    </div>
-    <div class="card warning">
-      <div class="label">文件描述符</div>
-      <div class="value">65536</div>
-      <div class="desc">ulimit + squid 配置</div>
-    </div>
-    <div class="card danger">
-      <div class="label">认证缓存</div>
-      <div class="value">30d</div>
-      <div class="desc">credentialsttl + authenticate_ttl</div>
-    </div>
+  <div class="alert w">
+    <strong>证书降级风险（历史事故）</strong>：entrypoint 中 HTTPS 分支仅做 <code>-f</code> 存在性检查；证书缺失或 <code>SQUID_ENABLE_HTTPS=false</code> 时会<strong>静默降级为明文 http_port 3128</strong>（fail-open），Basic 凭据将以 base64 明文传输。2026-10-16 与 11-17 两次事故均涉及通配证书过期。运维须把证书有效期监控列为必查项（见 4.7）。
   </div>
 
-  <h3>资源分配（docker-compose.yml）</h3>
+  <h3>2.6 配置动态生成机制（entrypoint 全流程）</h3>
+  <ol class="steps">
+    <li>探测 <code>basic_ldap_auth</code> 与 <code>squid</code> 可执行文件路径（兼容源码编译 / 包安装两种布局）。</li>
+    <li>探测运行用户（squid / proxy / nobody）；校验必填变量 <code>LDAP_SERVERS</code>、<code>LDAP_BASE_DN</code>。</li>
+    <li>处理 LDAP 传输模式：<code>none</code> / <code>starttls (-Z)</code> / <code>ldaps</code>（改写为 <code>ldaps://host:port</code>）；可选载入企业 CA 或 <code>LDAP_TLS_INSECURE</code>。</li>
+    <li>生成认证 wrapper（BH→OK/ERR 协议兼容，长运行循环）。</li>
+    <li>根据 <code>LDAP_GROUP_DN</code> 与 helper 可用性决定组策略：external ACL（脚本/编译版）或内嵌 memberOf（不可靠回退）。</li>
+    <li>生成 <code>10-ldap-auth.conf</code>（认证参数 + 授权 external_acl_type）与 <code>30-access.conf</code>（放行链）。</li>
+    <li>生成 <code>10-tls.conf</code> 与 <code>openssl-squid.cnf</code>（HTTPS 或明文回退）。</li>
+    <li>首次运行时植入默认 <code>20-acl.conf</code> 模板（已存在则不覆盖，保护用户自定义规则）。</li>
+    <li>修正缓存/日志目录属主，执行 <code>squid -z</code> 初始化缓存，前台 <code>exec squid -N -d 1</code>。</li>
+  </ol>
   <table>
-    <tr><th>资源</th><th>当前配置</th><th>基线消耗</th><th>说明</th></tr>
-    <tr><td>CPU</td><td>3 核</td><td>~1-2 核（常态）</td><td>Squid 主进程连接处理吃单核，留余量给 AD/helper</td></tr>
-    <tr><td>内存</td><td>4 GB</td><td>~2.5-3 GB</td><td>基线 300MB + cache_mem 2GB + ~2000 连接 + ~60 helper 进程</td></tr>
-    <tr><td>磁盘缓存</td><td>10 GB</td><td>按需增长</td><td>ufs 同步 IO；HTTPS 隧道不缓存，实际磁盘压力小</td></tr>
-    <tr><td>内存缓存</td><td>2 GB</td><td>2 GB</td><td>cache_mem；HTTPS 隧道不进缓存，HTTP 目标可命中</td></tr>
+    <tr><th>生成文件</th><th>是否每次重写</th><th>来源</th></tr>
+    <tr><td><code>10-tls.conf</code></td><td><span class="badge d">每次重写</span></td><td>证书路径 + TLS 开关</td></tr>
+    <tr><td><code>10-ldap-auth.conf</code></td><td><span class="badge d">每次重写</span></td><td>LDAP 连接信息 + 组 DN</td></tr>
+    <tr><td><code>30-access.conf</code></td><td><span class="badge d">每次重写</span></td><td>是否启用组授权</td></tr>
+    <tr><td><code>20-acl.conf</code></td><td><span class="badge s">仅首次生成</span></td><td>用户自定义，宿主机持久化</td></tr>
   </table>
 
-  <h3>网络配置</h3>
+  <h3>2.7 访问控制链（评估顺序）</h3>
   <table>
-    <tr><th>项目</th><th>配置</th><th>说明</th></tr>
-    <tr><td>代理端口</td><td>3128/TCP</td><td>HTTPS/TLS，对外暴露</td></tr>
-    <tr><td>Docker 网络</td><td>overlay (squid-net)</td><td>MTU=1400，匹配路径实际 MTU 避免大包丢弃</td></tr>
-    <tr><td>DNS</td><td>容器继承主机 DNS</td><td>内网 DNS 解析 AD 和外部域名</td></tr>
-    <tr><td>LDAP 连接</td><td><LDAP_SERVER_IP>:389</td><td>明文 LDAP（内网，与内部系统一致）</td></tr>
+    <tr><th>#</th><th>规则</th><th>作用</th></tr>
+    <tr><td>1</td><td><code>include 10-tls.conf</code></td><td>注入 https_port 监听</td></tr>
+    <tr><td>2</td><td><code>include 10-ldap-auth.conf</code></td><td>注入认证/授权 helper 定义</td></tr>
+    <tr><td>3</td><td><code>http_access deny !Safe_ports</code></td><td>拒绝非法目标端口（80/21/443/70/210/1025-65535）</td></tr>
+    <tr><td>4</td><td><code>allow localhost manager</code> / <code>deny manager</code></td><td>缓存管理协议仅本机</td></tr>
+    <tr><td>5</td><td><code>include 20-acl.conf</code></td><td>用户自定义黑白名单 / 时间段 / 限速（在放行前生效）</td></tr>
+    <tr><td>6</td><td><code>http_access allow authenticated proxy_group</code></td><td>认证 + 组授权双通过 → 放行</td></tr>
+    <tr><td>7</td><td><code>http_access deny all</code>（双保险）</td><td>兜底拒绝，未认证触发 407</td></tr>
+  </table>
+
+  <h3>2.8 缓存、持久化与网络</h3>
+  <table>
+    <tr><th>宿主机路径</th><th>容器内</th><th>内容</th></tr>
+    <tr><td><code>/data/squid/cache</code></td><td><code>/var/spool/squid</code></td><td>Web 缓存（ufs，20 GB）</td></tr>
+    <tr><td><code>/data/squid/logs</code></td><td><code>/var/log/squid</code></td><td>access / cache / store 日志 + logrotate 锚点</td></tr>
+    <tr><td><code>/data/squid/ssl</code></td><td><code>/etc/squid/ssl</code></td><td>通配证书与私钥（私钥 640）</td></tr>
+    <tr><td><code>/data/squid/config</code></td><td><code>/etc/squid/conf.d</code></td><td>运行时生成的认证/访问配置 + 自定义 ACL</td></tr>
+  </table>
+  <p><strong>网络</strong>：overlay 网络 <code>squid-net</code> 设 <code>MTU=1400</code>，因为路径探测发现目标（如 app.kiro.dev）存在 mtu=1438 瓶颈，Docker 默认 1500 会导致 TLS 隧道大包被静默丢弃。<code>always_direct allow all</code> 保证隧道建立后直连目标，避免 DNS 重解析或 cache_peer 查找导致数据不转发。</p>
+
+  <h3>2.9 关键设计决策摘要</h3>
+  <table>
+    <tr><th>决策</th><th>选择</th><th>理由</th></tr>
+    <tr><td>LDAP 传输</td><td>明文 389（可切 ldaps）</td><td>与内部 AD 对接系统一致，规避老 AD 的 LDAPS 握手兼容问题</td></tr>
+    <tr><td>组授权</td><td>脚本版 external ACL</td><td>不回退绑定、限制可靠；编译版在 AD 下易报错</td></tr>
+    <tr><td>代理对外 TLS</td><td>强制 TLS 1.2</td><td>兼容 BoringSSL 客户端，避免 TLS 1.3 RST</td></tr>
+    <tr><td>密码存储</td><td>Swarm Secret</td><td>不落 .env / 镜像 / 进程参数 / 配置</td></tr>
+    <tr><td>基础镜像</td><td>Ubuntu 24.04</td><td>20.04 已 EOL；24.04 支持到 2029</td></tr>
+    <tr><td>版本管理</td><td>VERSION 驱动镜像标签</td><td>stack deploy 识别标签变化自动滚动更新，规避 latest 不生效</td></tr>
   </table>
 </div>
 
-<!-- ═══════════════ 6. 日常运维 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#128737;</span> 日常运维指南</h2>
+<!-- ================= 3 数据流 ================= -->
+<div class="section" id="s3">
+  <h2>&#128257; 3. 数据流</h2>
 
-  <h3>6.1 资源监控（实时看板）</h3>
-  <p>开 3 个终端窗口同时监控：</p>
+  <h3>3.1 请求全生命周期时序</h3>
+  <div class="diagram">
+    <svg width="900" height="470" viewBox="0 0 900 470" xmlns="http://www.w3.org/2000/svg">
+      <defs><marker id="as" markerWidth="9" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0,9 3.5,0 7" fill="#495057"/></marker></defs>
+      <!-- lifelines -->
+      <g font-size="12" font-weight="bold" fill="#0d6efd" text-anchor="middle">
+        <text x="80" y="24">客户端</text><text x="290" y="24">Squid</text>
+        <text x="500" y="24">认证helper</text><text x="700" y="24">授权helper</text><text x="855" y="24">AD</text>
+      </g>
+      <g stroke="#dee2e6" stroke-dasharray="4,4">
+        <line x1="80" y1="34" x2="80" y2="450"/><line x1="290" y1="34" x2="290" y2="450"/>
+        <line x1="500" y1="34" x2="500" y2="450"/><line x1="700" y1="34" x2="700" y2="450"/><line x1="855" y1="34" x2="855" y2="450"/>
+      </g>
+      <g stroke="#495057" stroke-width="1.4" fill="none" marker-end="url(#as)" font-size="10.5" font-family="sans-serif">
+        <line x1="80" y1="60" x2="290" y2="60"/><text x="185" y="54" fill="#495057" stroke="none">CONNECT 请求</text>
+        <line x1="290" y1="95" x2="80" y2="95"/><text x="185" y="89" fill="#dc3545" stroke="none">407 挑战</text>
+        <line x1="80" y1="130" x2="290" y2="130"/><text x="185" y="124" fill="#495057" stroke="none">Basic 凭据</text>
+        <line x1="290" y1="165" x2="500" y2="165"/><text x="395" y="159" fill="#198754" stroke="none">username password</text>
+        <line x1="500" y1="200" x2="855" y2="200"/><text x="675" y="194" fill="#fd7e14" stroke="none">bind + search 校验密码</text>
+        <line x1="855" y1="232" x2="500" y2="232"/><text x="675" y="226" fill="#198754" stroke="none">OK / ERR</text>
+        <line x1="500" y1="264" x2="290" y2="264"/><text x="395" y="258" fill="#198754" stroke="none">OK</text>
+        <line x1="290" y1="296" x2="700" y2="296"/><text x="495" y="290" fill="#7048e8" stroke="none">%LOGIN 校验组</text>
+        <line x1="700" y1="328" x2="855" y2="328"/><text x="777" y="322" fill="#fd7e14" stroke="none">查 memberOf</text>
+        <line x1="855" y1="360" x2="700" y2="360"/><text x="777" y="354" fill="#198754" stroke="none">组 DN 命中</text>
+        <line x1="700" y1="392" x2="290" y2="392"/><text x="495" y="386" fill="#7048e8" stroke="none">OK（ttl=300 缓存）</text>
+        <line x1="290" y1="424" x2="80" y2="424"/><text x="185" y="418" fill="#198754" stroke="none">200 隧道建立</text>
+      </g>
+      <text x="450" y="460" text-anchor="middle" font-size="10" fill="#6c757d">此后客户端与目标端到端加密通信，Squid 仅转发密文并记录审计日志</text>
+    </svg>
+  </div>
 
-  <h3>终端 A &mdash; 容器资源 &amp; 进程</h3>
-  <pre><code># 容器 CPU/内存实时（每秒刷新）
-docker stats --no-stream $(docker ps -q -f name=squid-ldap)
+  <h3>3.2 分阶段数据流详解</h3>
+  <table>
+    <tr><th>阶段</th><th>数据流向</th><th>处理内容</th><th>可观测信号</th></tr>
+    <tr><td>① 请求到达</td><td>客户端 → Squid https_port</td><td>TLS 1.2 握手（通配证书）；解析请求方法与目标</td><td><code>TCP_CLIENT/...</code></td></tr>
+    <tr><td>② 认证挑战</td><td>Squid → 客户端</td><td>命中 <code>proxy_auth REQUIRED</code>，回 407 要求 Basic 凭据</td><td>access.log <code>407</code>，<code>%un</code> 为 <code>-</code></td></tr>
+    <tr><td>③ 凭据提交</td><td>客户端 → wrapper</td><td><code>Proxy-Authorization: Basic base64(user:pass)</code></td><td>—</td></tr>
+    <tr><td>④ 认证校验</td><td>wrapper → basic_ldap_auth → AD</td><td>绑定账号搜索 <code>sAMAccountName=%s</code>，校验密码；BH→OK/ERR</td><td>helper 输出 OK/ERR</td></tr>
+    <tr><td>⑤ 授权校验</td><td>Squid → ldap_group_check.sh → AD</td><td>ldapsearch 查 <code>(&(sAMAccountName=u)(memberOf=组DN))</code></td><td><code>external_acl_type</code> 日志</td></tr>
+    <tr><td>⑥ 放行决策</td><td>Squid 内部</td><td>认证 ∧ 授权 → allow；否则 403 / 407</td><td><code>TCP_TUNNEL/200</code> 或 <code>TCP_DENIED/403</code></td></tr>
+    <tr><td>⑦ 隧道转发</td><td>Squid ↔ 目标</td><td>CONNECT 建立后直连目标，转发密文，不解密不缓存</td><td><code>TCP_TUNNEL/200</code>，响应字节字段不反映隧道流量</td></tr>
+    <tr><td>⑧ 审计落盘</td><td>Squid → access.log → SIEM</td><td>按 audit 格式记录到 <code>/data/squid/logs</code>，logrotate 定时触发轮转</td><td>access.log 新增行</td></tr>
+  </table>
 
-# 系统连接数概览
+  <h3>3.3 认证缓存数据流</h3>
+  <p>为降低 AD 查询压力与 Kiro 多域名并发导致的间歇 407，配置了两层缓存：</p>
+  <table>
+    <tr><th>缓存</th><th>参数</th><th>当前值</th><th>语义</th></tr>
+    <tr><td>凭据缓存</td><td><code>auth_param basic credentialsttl</code></td><td><code>LDAP_CRED_TTL</code>（模板 1 hour）</td><td>凭据（用户名+密码）缓存有效期</td></tr>
+    <tr><td>用户认证缓存</td><td><code>authenticate_ttl</code></td><td><code>30 days</code>（entrypoint 写死）</td><td>认证通过的用户在缓存期内不再触发 407</td></tr>
+    <tr><td>组授权缓存</td><td><code>external_acl_type ttl</code></td><td><code>300</code>（秒）</td><td>组归属查询结果缓存 5 分钟</td></tr>
+  </table>
+  <div class="alert w">
+    <strong>安全权衡</strong>：30 天认证缓存显著降低 407 干扰，但意味着密码更换/账号禁用后，已缓存会话仍可在缓存期内继续使用。Squid 7.6 的 user cache key 为 <code>username:realm</code>（不含密码），同一用户名换密码会触发 <code>new password found</code> 并重新校验（记录为 407 或重新 OK），因此"缓存命中放行错密码"并不成立——若实验显示错密码仍为 200，更可能是客户端复用了旧 CONNECT 隧道或本地凭据缓存。建议把凭据 TTL 收敛到 1–4 小时，并在离职/风控场景强制清缓存或重建会话。
+  </div>
+
+  <h3>3.4 状态码语义对照</h3>
+  <table>
+    <tr><th>状态码</th><th>含义</th><th>在本文档中的判读</th></tr>
+    <tr><td><code>TCP_TUNNEL/200</code></td><td>CONNECT 隧道建立成功</td><td>认证+授权双通过；<code>%un</code> 为域账号</td></tr>
+    <tr><td><code>TCP_DENIED/407</code></td><td>代理认证挑战 / 认证失败</td><td>密码错误、凭据过期或未提交；<code>%un</code> 通常为 <code>-</code>，无法归因到人</td></tr>
+    <tr><td><code>TCP_DENIED/403</code></td><td>认证通过但授权拒绝</td><td>用户不在 AD 组；<code>%un</code> 有值，可归因</td></tr>
+    <tr><td><code>NONE_NONE/000</code> + <code>ABORTED</code></td><td>连接未产生响应即中断</td><td>常见于 TLS 握手失败、上游不可达、RST；需结合 cache.log 判读</td></tr>
+    <tr><td><code>TCP_MISS/200</code></td><td>明文 HTTP 缓存未命中</td><td>可缓存对象，命中时为 <code>TCP_HIT/200</code></td></tr>
+  </table>
+
+  <h3>3.5 审计日志字段流</h3>
+  <pre><code>logformat audit %ts.%03tu %6tr %&gt;a %un %Ss/%03&gt;Hs %&lt;st %rm %ru %{Referer}&gt;h %{User-Agent}&gt;h
+# 字段: 时间戳.毫秒 | 耗时ms | 客户端IP | 域账号 | Squid码/HTTP码 | 响应字节 | 方法 | URL | Referer | UA
+# 示例: 1719999999.123  1234  10.81.2.50  zhangsan  TCP_TUNNEL/200  54321  CONNECT  www.google.com:443  -  Mozilla/5.0...</code></pre>
+</div>
+
+<!-- ================= 4 监控 ================= -->
+<div class="section" id="s4">
+  <h2>&#128300; 4. 监控体系设计</h2>
+
+  <h3>4.1 监控分层总览</h3>
+  <div class="grid g3">
+    <div class="card p"><h4>L1 基础设施层</h4><div class="desc">宿主机 CPU / 内存 / 磁盘 / 网络；<code>/data/squid</code> 分区使用率；DNS 解析；到 AD 389 端口连通性。</div></div>
+    <div class="card s"><h4>L2 容器与进程层</h4><div class="desc">容器 CPU/内存、重启次数、helper 子进程数、文件描述符占用、TIME_WAIT 堆积。</div></div>
+    <div class="card u"><h4>L3 业务与审计层</h4><div class="desc">请求量、独立用户数、407/403 比例、状态码分布、Top 用户/域名、证书剩余有效期。</div></div>
+  </div>
+
+  <h3>4.2 黄金指标与阈值</h3>
+  <table>
+    <tr><th>指标</th><th>采集来源</th><th>正常</th><th>告警阈值</th><th>含义 / 处置</th></tr>
+    <tr><td>容器 CPU</td><td><code>docker stats</code></td><td>2–4 核</td><td>持续 &gt; 85% 5 min</td><td>加密流量高或 helper 打满 → 评估加核</td></tr>
+    <tr><td>容器内存</td><td><code>docker stats</code></td><td>4.5–5.5 GB</td><td>&gt; 7.2 GB（接近 8G 上限）</td><td>OOM 风险 → 查 cache_mem / 连接数</td></tr>
+    <tr><td>认证 helper 进程</td><td><code>ps | grep basic_ldap</code></td><td>≤ 100</td><td>持续打满 100</td><td>AD 响应慢或并发高 → 增 children / 查 AD</td></tr>
+    <tr><td>407 占比</td><td>access.log</td><td>&lt; 2%</td><td>&gt; 5% 持续 10 min</td><td>认证故障或凭据过期 → 查 Secret / AD</td></tr>
+    <tr><td>403 占比</td><td>access.log</td><td>视授权情况</td><td>组内用户出现 403</td><td>组 DN 错 / base DN 过窄 / helper 异常</td></tr>
+    <tr><td>ABORTED/000</td><td>access.log</td><td>接近 0</td><td>突增</td><td>TLS 失败 / 上游不可达 → 查 cache.log</td></tr>
+    <tr><td>文件描述符</td><td><code>/proc/&lt;pid&gt;/fd</code></td><td>&lt; 10K</td><td>&gt; 50K</td><td>连接泄漏 → 查 timeout 配置</td></tr>
+    <tr><td>磁盘使用</td><td><code>df -h /data/squid</code></td><td>&lt; 70%</td><td>&gt; 85%</td><td>日志/缓存撑盘 → 检查 logrotate 是否生效</td></tr>
+    <tr><td>证书剩余天数</td><td><code>openssl x509 -checkend</code></td><td>&gt; 30 天</td><td>&lt; 30 天</td><td>证书过期曾致 TLS accept 失败 → 立即续期</td></tr>
+  </table>
+
+  <h3>4.3 实时看板（三终端法）</h3>
+  <div class="metrics">
+    <div class="metric c"><div class="mv">2–4 核</div><div class="ml">CPU 常态</div></div>
+    <div class="metric m"><div class="mv">4.5–5.5G</div><div class="ml">内存常态</div></div>
+    <div class="metric n"><div class="mv">≤100</div><div class="ml">认证子进程</div></div>
+    <div class="metric f"><div class="mv">&lt;10K</div><div class="ml">文件描述符</div></div>
+  </div>
+  <h4>终端 A — 容器资源与进程</h4>
+  <pre><code>docker stats --no-stream $(docker ps -q -f name=squid-ldap)
 ss -s
-
-# Squid 进程 + helper 子进程数
-ps aux | grep -E "squid|basic_ldap" | grep -v grep
-
-# helper 子进程数（认证并发指标）
-ps aux | grep basic_ldap_auth | grep -v grep | wc -l</code></pre>
-
-  <div class="dashboard">
-    <div class="metric-box cpu">
-      <div class="metric-value">&lt;30%</div>
-      <div class="metric-label">CPU 正常范围</div>
-    </div>
-    <div class="metric-box mem">
-      <div class="metric-value">&lt;3G</div>
-      <div class="metric-label">内存正常范围</div>
-    </div>
-    <div class="metric-box conn">
-      <div class="metric-value">&lt;500</div>
-      <div class="metric-label">活跃连接数</div>
-    </div>
-    <div class="metric-box fd">
-      <div class="metric-value">&lt;10K</div>
-      <div class="metric-label">文件描述符</div>
-    </div>
-  </div>
-
-  <h3>终端 B &mdash; 日志实时</h3>
-  <pre><code># access.log 实时（关注 407/ABORTED/ERR）
-tail -f /data/squid/logs/access.log | grep -E "DENIED|ABORTED|000|ERR|407"
-
-# cache.log 实时（关注 ERROR/WARNING/FATAL）
-tail -f /data/squid/logs/cache.log | grep -iE "error|warning|fatal"
-
-# 最近 10 条访问记录
-tail -10 /data/squid/logs/access.log
-
-# 统计今日 Top 10 用户
-awk '{print $4}' /data/squid/logs/access.log | sort | uniq -c | sort -rn | head -10
-
-# 统计今日 Top 10 目标域名
-awk '{print $8}' /data/squid/logs/access.log | sed 's#https\?://\([^/]*\).*#\1#' | sort | uniq -c | sort -rn | head -10</code></pre>
-
-  <h3>终端 C &mdash; 主机系统资源</h3>
-  <pre><code># 主机整体负载
-top
-
-# 专用看 Squid 进程树
-top -p $(docker inspect -f '{{.State.Pid}}' $(docker ps -q -f name=squid-ldap))
-
-# 磁盘使用（缓存目录）
+ps aux | grep -E "squid|basic_ldap|ldap_group" | grep -v grep
+ps aux | grep basic_ldap_auth | grep -v grep | wc -l   # 认证并发指标</code></pre>
+  <h4>终端 B — 日志实时与统计</h4>
+  <pre><code>LOG=/data/squid/logs/access.log
+tail -f $LOG | grep -E "DENIED|ABORTED|000|ERR|407|403"
+tail -f /data/squid/logs/cache.log | grep -iE "error|warning|fatal"</code></pre>
+  <h4>终端 C — 主机系统</h4>
+  <pre><code>top
 df -h /data/squid
-
-# 网络连接状态分布
 ss -tan | awk '{print $1}' | sort | uniq -c | sort -rn</code></pre>
 
-  <h3>6.2 常用运维命令</h3>
-  <table>
-    <tr><th>操作</th><th>命令</th></tr>
-    <tr><td>查看容器状态</td><td><code>CID=$(docker ps -q -f name=squid-ldap) &amp;&amp; docker inspect $CID</code></td></tr>
-    <tr><td>验证配置语法</td><td><code>docker exec $CID squid -k parse</code></td></tr>
-    <tr><td>热重载配置</td><td><code>docker exec $CID squid -k reconfigure</code></td></tr>
-    <tr><td>查看运行配置</td><td><code>docker exec $CID cat /etc/squid/conf.d/10-tls.conf</code></td></tr>
-    <tr><td>测试 LDAP 认证</td><td><code>docker exec -it $CID /usr/local/squid/libexec/basic_ldap_auth_wrapper.sh /usr/local/squid/libexec/basic_ldap_auth -v 3 -b "OU=energy,..." ...</code></td></tr>
-    <tr><td>测试组校验脚本（应返回 OK）</td><td><code>echo "<TEST_USER>" | docker exec -i $CID /usr/local/squid/libexec/ldap_group_check.sh -v 3 -b "DC=yourcompany,DC=com" -D "BIND_ACCOUNT@yourcompany.com" -W /run/secrets/ldap_bind -h <LDAP_SERVER_IP> -p 389 -g "CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com"</code></td></tr>
-    <tr><td>手动日志轮转</td><td><code>docker exec $CID squid -k rotate</code></td></tr>
-    <tr><td>查看服务日志</td><td><code>docker service logs -f squid-ldap_squid-ldap</code></td></tr>
-  </table>
+  <h3>4.4 access.log 分析命令库（可直接执行）</h3>
+  <pre><code># ===== 0. 公共变量 =====
+LOG=/data/squid/logs/access.log
+START=$(date -d 'today 00:00' +%s)
+FILES=$(ls -1 $LOG /data/squid/logs/access.log.[0-9] 2&gt;/dev/null)
+# 字段位: $1=时间戳  $2=耗时ms  $3=客户端IP  $4=域账号  $5=Squid码/HTTP码  $6=字节  $7=方法  $8=URL
 
-  <h3>6.3 自定义 ACL（热改生效）</h3>
-  <p>编辑宿主机 <code>/data/squid/config/20-acl.conf</code>，追加规则后重载：</p>
-  <pre><code># 示例：黑名单
-acl blocked_domains dstdomain .badsite.com .malware.net
-http_access deny blocked_domains
-
-# 示例：仅工作时间允许
-acl work_hours time MTWHF 09:00-18:00
-http_access deny !work_hours
-
-# 示例：限速（每用户 1MB/s）
-delay_pools 1
-delay_class 1 1
-delay_access 1 allow authenticated
-delay_parameters 1 1000000/1000000</code></pre>
-  <pre><code># 热重载
-docker exec $(docker ps -q -f name=squid-ldap) squid -k reconfigure</code></pre>
-</div>
-
-<!-- ═══════════════ 7. 扩容方案 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#128200;</span> 扩容方案</h2>
-
-  <h3>7.1 垂直扩容（单机加资源）</h3>
-  <p>当 CPU 持续 &gt;70% 或内存接近 4G 上限时，修改 <code>docker-compose.yml</code> 的资源限制：</p>
-
-  <table>
-    <tr><th>场景</th><th>修改项</th><th>原值</th><th>建议值</th></tr>
-    <tr><td>CPU 瓶颈</td><td><code>cpus: "3.0"</code></td><td>3 核</td><td><code>"6.0"</code>（6 核）</td></tr>
-    <tr><td>内存瓶颈</td><td><code>memory: 4G</code></td><td>4 GB</td><td><code>8G</code></td></tr>
-    <tr><td>缓存不足</td><td><code>cache_mem 2 GB</code></td><td>2 GB</td><td><code>4 GB</code>（同步抬 memory 上限）</td></tr>
-    <tr><td>认证排队</td><td><code>LDAP_CHILDREN=60</code></td><td>60</td><td><code>80</code> 或 <code>100</code></td></tr>
-    <tr><td>磁盘缓存</td><td><code>cache_dir ... 10000</code></td><td>10 GB</td><td><code>50000</code>（50 GB）</td></tr>
-    <tr><td>文件描述符</td><td><code>max_filedescriptors</code></td><td>65536</td><td><code>131072</code>（同步改 ulimits）</td></tr>
-  </table>
-
-  <p>修改后重新部署：</p>
-  <pre><code># 1. 修改 docker-compose.yml 和 squid.conf
-# 2. bump 版本号
-#    .env: VERSION=1.0.14
-# 3. 重新 build + deploy
-export VERSION=1.0.14
-docker compose build
-docker stack rm squid-ldap &amp;&amp; sleep 12
-docker stack deploy -c docker-compose.yml squid-ldap</code></pre>
-
-  <h3>7.2 水平扩容（多节点 Swarm）</h3>
-  <p>当单机无法满足时，利用 Docker Swarm 多节点部署：</p>
-  <pre><code># 1. 加入新节点到 Swarm
-docker swarm join --token &lt;token&gt; &lt;manager-ip&gt;:2377
-
-# 2. 给节点打标签
-docker node update --label-add squid=true &lt;node-name&gt;
-
-# 3. docker-compose.yml 增加副本数 + 节点约束
-deploy:
-  replicas: 2                    # 2 个副本
-  placement:
-    constraints:
-      - node.labels.squid == true
-  resources:
-    limits:
-      memory: 4G
-      cpus: "3.0"
-
-# 4. 前面加负载均衡（HAProxy / NLB）
-#    将 3128 流量分发到多个 Swarm 节点</code></pre>
-
-  <div class="alert warning">
-    <strong>注意</strong>：水平扩容时，每个副本独立维护自己的缓存和认证状态。LDAP 认证是无状态的（每次查 AD），所以多副本不会冲突。但缓存目录需要每个节点独立挂载，或改用共享存储。
+# 1) Top 10 用户（请求数）
+awk '$4!="-"{print $4}' $LOG | sort | uniq -c | sort -rn | head -10
+# 2) Top 10 域名（兼容 CONNECT host:port）
+awk '{print $8}' $LOG | sed -E 's#^[a-zA-Z]+://##; s#[:/].*##' | sort | uniq -c | sort -rn | head -10
+# 3) 今日独立登录用户数
+awk '$4!="-"{print $4}' $LOG | sort -u | wc -l
+# 4) 认证失败次数（407，无法归因到人）
+awk '$5 ~ /\/407/' $LOG | wc -l
+# 5) 授权被拒用户（403，可归因）
+awk '$5 ~ /\/403/ &amp;&amp; $4!="-"{print $4}' $LOG | sort | uniq -c | sort -rn
+# 6) HTTP 状态码分布
+awk '{split($5,a,"/"); print a[2]}' $LOG | sort | uniq -c | sort -rn
+# 7) 今日日报（一行汇总）
+awk -v s="$START" '$1+0&gt;=s{n++; b+=$6; if($4!="-")u[$4]=1}
+  END{printf "今日: 请求 %d | 响应 %.2f GB | 独立用户 %d\n", n, b/1073741824, length(u)}' $FILES
+# 8) 指定用户状态码带时间（排障归因）
+grep 'chuankun.cui' $LOG | awk '{print $1, $5}' | sort | uniq -c</code></pre>
+  <div class="alert i">
+    <strong>时间窗陷阱</strong>：<code>tail -f</code> 首屏是历史尾部，epoch 时间窗统计要用 <code>$1+0 &gt;= $START</code> 过滤，否则会把历史日志算进"今日"。历史上曾出现 access.log 时间戳为 2025-06-13、cache.log 为 2026-11-17 的错配截图，即 <code>tail -f</code> 历史尾部被误当实时证据。另：<code>grep -E</code> 才能用 <code>|</code> 做或匹配，BRE 的 <code>grep</code> 中 <code>|</code> 是字面量。
   </div>
 
-  <h3>7.3 扩容决策矩阵</h3>
+  <h3>4.5 cache.log 关键错误特征库</h3>
   <table>
-    <tr><th>指标</th><th>阈值</th><th>动作</th></tr>
-    <tr><td>CPU &gt; 70%</td><td>持续 5 分钟</td><td>增加 cpus 限制或水平扩容</td></tr>
-    <tr><td>内存 &gt; 3.5G</td><td>持续 5 分钟</td><td>抬升 memory 限制 + cache_mem</td></tr>
-    <tr><td>407 认证排队</td><td>access.log 大量 407</td><td>增加 LDAP_CHILDREN</td></tr>
-    <tr><td>helper 子进程 = LDAP_CHILDREN</td><td>持续打满</td><td>增加 LDAP_CHILDREN 或检查 AD 性能</td></tr>
-    <tr><td>文件描述符 &gt; 50K</td><td>接近上限</td><td>抬升 max_filedescriptors + ulimits</td></tr>
-    <tr><td>磁盘 &gt; 80%</td><td>/data/squid</td><td>清理缓存或扩大 cache_dir</td></tr>
+    <tr><th>特征</th><th>判读</th><th>优先排查</th></tr>
+    <tr><td><code>Cannot accept a TLS connection</code> + <code>TLS_LIB_ERR=A000415</code></td><td>证书过期（<code>openssl errstr 0A000415</code> = certificate expired）</td><td><code>openssl x509 -enddate -checkend 0</code></td></tr>
+    <tr><td><code>TLS_LIB_ERR=A000416</code></td><td>certificate unknown（链不完整/不受信）</td><td>证书链顺序 leaf→中间→根</td></tr>
+    <tr><td><code>TLS_IO_ERR=5</code> + <code>errno=104</code>（无 LIB_ERR）</td><td>连接被 RST，偏网络/客户端兼容，非证书过期</td><td>TLS 版本、BoringSSL 兼容、上游</td></tr>
+    <tr><td><code>new password found ... resetting auth state to unchecked</code></td><td>同用户换密码触发重验（debug level 4，默认不打印）</td><td>属正常行为，非错误</td></tr>
+    <tr><td><code>external_acl ... lookup needed / queueing a call / = '-': ALLOWED</code></td><td>组缓存刷新与放行结果</td><td>正常日志，勿误判为故障</td></tr>
   </table>
+
+  <h3>4.6 告警规则建议</h3>
+  <table>
+    <tr><th>级别</th><th>触发条件</th><th>通知</th><th>首要动作</th></tr>
+    <tr><td><span class="badge d">P1</span></td><td>服务 0/1、容器反复重启、全员 407</td><td>电话 + 群</td><td>查 <code>docker service ps</code>、Secret、AD 连通</td></tr>
+    <tr><td><span class="badge w">P2</span></td><td>证书 &lt; 30 天、403 突增、ABORTED/000 突增</td><td>群</td><td>续期证书 / 核对组 DN / 查 cache.log</td></tr>
+    <tr><td><span class="badge p">P3</span></td><td>CPU/内存/磁盘达阈值、helper 打满</td><td>工单</td><td>按 4.2 处置，评估扩容</td></tr>
+  </table>
+
+  <h3>4.7 证书有效期监控（必做）</h3>
+  <div class="alert d">
+    <strong>血泪教训</strong>：2026-10-16 与 11-17 两次事故均由通配证书过期引发，症状为 <code>Cannot accept a TLS connection</code> 与 <code>NONE_NONE/000</code> 混合日志。ldap 版证书缺失/过期时存在 fail-open 降级明文的风险，必须主动监控。
+  </div>
+  <pre><code># 证书校验（两台节点均部署，加入 cron 每日执行）
+openssl x509 -in /data/squid/ssl/STAR_envision-energy_com.crt -noout -enddate -subject -serial
+openssl x509 -in /data/squid/ssl/STAR_envision-energy_com.crt -noout -checkend 0 \
+  &amp;&amp; echo "证书有效" || echo "证书已过期或即将过期 - 立即续期"
+# 证书与私钥配对校验（modulus 哈希须一致）
+openssl x509 -noout -modulus -in STAR_envision-energy_com.crt | openssl md5
+openssl rsa  -noout -modulus -in STAR_envision-energy_com.key | openssl md5
+# 证书链验证 + 端口实测（不带 -k）
+echo | openssl s_client -connect 127.0.0.1:3128 -tls1_2 -showcerts 2&gt;/dev/null | openssl verify</code></pre>
+
+  <h3>4.8 巡检清单</h3>
+  <h4>每日</h4>
+  <ul class="chk">
+    <li><code>docker stack services squid-ldap</code> 副本 1/1，<code>docker service ps</code> 无 Failed/Rejected</li>
+    <li>证书 <code>-checkend 0</code> 有效；<code>tail cache.log</code> 无 TLS/helper ERROR</li>
+    <li>407/403 占比、ABORTED/000 数量在正常范围</li>
+    <li><code>df -h /data/squid</code> &lt; 85%；logrotate 锚点文件存在且轮转生效</li>
+  </ul>
+  <h4>每周</h4>
+  <ul class="chk">
+    <li>Top 用户 / 域名排行核对，识别异常流量或滥用</li>
+    <li>认证/授权 helper 进程数、FD 使用趋势</li>
+    <li>AD 组 <code>gppri.ProxyGroup</code> 成员变更审计（离职/转岗是否及时移出）</li>
+    <li>证书剩余天数台账更新</li>
+  </ul>
+  <h4>每月</h4>
+  <ul class="chk">
+    <li>备份配置、证书、Secret 清单（密码本身不备份明文）</li>
+    <li>密码轮换评估；检查镜像版本与安全补丁</li>
+    <li>演练一次完整回滚与证书更新流程</li>
+    <li>容量趋势复盘，决定是否扩容</li>
+  </ul>
+
+  <h3>4.9 SIEM / 日志外发</h3>
+  <p>access.log 含完整 URL 与域账号，属敏感审计数据。建议经 rsyslog 以 <strong>gtls</strong> 外发到 SIEM（避免明文 UDP/TCP 514 被嗅探/篡改），并核对 <code>SYSLOG_SERVER</code> 不再是占位符。外发前评估 URL 中是否含 token 等敏感参数，必要时脱敏。</p>
 </div>
 
-<!-- ═══════════════ 8. 压力测试 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#9889;</span> 压力测试方法</h2>
+<!-- ================= 5 运维 ================= -->
+<div class="section" id="s5">
+  <h2>&#128295; 5. 日常运维指南</h2>
 
-  <h3>快速并发测试（curl 多进程）</h3>
-  <pre><code># 100 并发请求，统计成功率和延迟
-rm -f /tmp/curl_results.txt
-for i in $(seq 1 100); do
-  curl --proxy-insecure -x https://127.0.0.1:3128 \
-    -U <TEST_USER>:PASSWORD \
-    --connect-timeout 10 --max-time 30 \
-    -s -o /dev/null -w "%{http_code} %{time_total}\n" \
-    https://app.kiro.dev/ >> /tmp/curl_results.txt &amp;
-done
-wait
+  <h3>5.1 服务状态与日志</h3>
+  <pre><code># 服务副本与任务状态
+docker stack services squid-ldap
+docker service ps squid-ldap_squid-ldap --no-trunc
 
-# 统计结果
-awk '{c[$1]++; sum+=$2; n++}
-  END {print "总请求:", n; print "成功率:", c["200"]/n*100"%";
-       print "平均耗时:", sum/n"s"}' /tmp/curl_results.txt</code></pre>
+# 服务日志 / 容器日志
+docker service logs -f squid-ldap_squid-ldap
+docker logs --tail 100 $(docker ps -q -f name=squid-ldap)
 
-  <h3>监控要点</h3>
-  <table>
-    <tr><th>监控项</th><th>命令</th><th>关注点</th></tr>
-    <tr><td>容器资源</td><td><code>docker stats</code></td><td>CPU/内存是否打满</td></tr>
-    <tr><td>helper 子进程</td><td><code>ps aux | grep basic_ldap | wc -l</code></td><td>是否打满 60 个</td></tr>
-    <tr><td>407 错误</td><td><code>tail -f access.log | grep 407</code></td><td>认证排队或 AD 响应慢</td></tr>
-    <tr><td>ABORTED</td><td><code>tail -f access.log | grep ABORTED</code></td><td>连接异常中断</td></tr>
-    <tr><td>系统连接数</td><td><code>ss -s</code></td><td>TIME_WAIT 堆积</td></tr>
-  </table>
-</div>
-
-<!-- ═══════════════ 9. 部署与版本管理 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#128230;</span> 部署与版本管理</h2>
-
-  <h3>版本发版流程</h3>
-  <pre><code># 1. 修改代码后 bump 版本号
-#    .env: VERSION=1.0.14
-
-# 2. 在 AL2023 主机项目目录执行
-export VERSION=1.0.14
-docker compose build                          # 正常 build（不用 --no-cache）
-docker stack rm squid-ldap &amp;&amp; sleep 12
-docker stack deploy -c docker-compose.yml squid-ldap
-
-# 3. 验证
+# 进入容器排障（已内置 ldapsearch / openssl）
 CID=$(docker ps -q -f name=squid-ldap)
-docker exec $CID squid -k parse
-docker exec $CID cat /etc/squid/conf.d/10-tls.conf | grep tls-min
-echo | openssl s_client -connect 127.0.0.1:3128 -tls1_3 2>&amp;1 | grep Protocol   # 应失败
-echo | openssl s_client -connect 127.0.0.1:3128 -tls1_2 2>&amp;1 | grep Protocol   # 应 TLSv1.2</code></pre>
+docker exec -it $CID bash</code></pre>
 
-  <h3>版本历史</h3>
+  <h3>5.2 常用操作速查</h3>
   <table>
-    <tr><th>版本</th><th>关键变更</th></tr>
-    <tr><td>1.0.14</td><td>组授权改为 external ACL 独立校验（ldap_group_check.sh 脚本查 memberOf，优先于编译版 ext_ldap_group_acl，规避其在 AD 下 Operations error）；认证+授权分离；修复 memberOf 内嵌 basic_ldap_auth 被回退绑定绕过的根因；external_acl ttl=300；base DN 扩大为 DC=yourcompany,DC=com</td></tr>
-    <tr><td>1.0.13</td><td>认证缓存延长至 30 天（credentialsttl + authenticate_ttl）；LDAP_CHILDREN 30→60，缓解 Kiro 多域名并发间歇 407</td></tr>
-    <tr><td>1.0.12</td><td>basic_ldap_auth wrapper 改为长运行循环（修复认证后转发挂死）；OPENSSL_CONF 强制 TLS 1.2</td></tr>
-    <tr><td>1.0.11</td><td>引入 OPENSSL_CONF workaround；删除无效 tls-max-version；清理 squid.conf 警告</td></tr>
-    <tr><td>1.0.10</td><td>NO_TLSv1_3 + NO_TICKET + cipher 列表；英文 realm；全量配置审计清理</td></tr>
+    <tr><th>操作</th><th>命令</th></tr>
+    <tr><td>验证配置语法</td><td><code>docker exec $CID squid -k parse</code></td></tr>
+    <tr><td>热重载配置</td><td><code>docker exec $CID squid -k reconfigure</code>（ACL 类改动即时生效）</td></tr>
+    <tr><td>查看生成配置</td><td><code>docker exec $CID cat /etc/squid/conf.d/10-ldap-auth.conf</code>（密码已遮蔽）</td></tr>
+    <tr><td>查看 TLS 配置</td><td><code>docker exec $CID cat /etc/squid/conf.d/10-tls.conf</code></td></tr>
+    <tr><td>手动日志轮转</td><td><code>docker exec $CID squid -k rotate</code></td></tr>
+    <tr><td>重启服务</td><td><code>docker service update --force squid-ldap_squid-ldap</code></td></tr>
+    <tr><td>停止 / 启动</td><td><code>docker stack rm squid-ldap</code> / <code>docker stack deploy -c docker-compose.yml squid-ldap</code></td></tr>
   </table>
 
-  <h3>密码轮换</h3>
-  <pre><code># 1. 删除旧 Secret
-docker secret rm proxy_passwd
+  <h3>5.3 认证与授权手工验证</h3>
+  <pre><code>CID=$(docker ps -q -f name=squid-ldap)
+# ① 认证路径：组内/组外账号只要密码正确都返回 OK（仅认证，不查组）
+docker exec -it $CID bash -c 'echo "&lt;TEST_USER&gt; 密码" | \
+  /usr/local/squid/libexec/basic_ldap_auth -v 3 -b "DC=yourcompany,DC=com" \
+  -D "BIND_ACCOUNT@yourcompany.com" -W /run/secrets/ldap_bind \
+  -f "(&amp;(sAMAccountName=%s)(objectClass=user))" &lt;LDAP_SERVER_IP&gt;:389'
 
-# 2. 创建新 Secret（不要带结尾换行）
-printf '%s' '新密码' | docker secret create proxy_passwd -
+# ② 授权路径：组内 -&gt; OK，组外 -&gt; ERR
+echo "&lt;TEST_USER&gt;" | docker exec -i $CID /usr/local/squid/libexec/ldap_group_check.sh \
+  -v 3 -b "DC=yourcompany,DC=com" \
+  -D "BIND_ACCOUNT@yourcompany.com" -W /run/secrets/ldap_bind \
+  -h &lt;LDAP_SERVER_IP&gt; -p 389 \
+  -g "CN=gppri.ProxyGroup,OU=Email,OU=energy,OU=Groups,DC=yourcompany,DC=com"
 
-# 3. 重新部署（不需要 rebuild 镜像）
+# ③ 端到端：组内成功、组外 403
+curl -x https://proxy.yourcompany.com:3128 -U &lt;TEST_USER&gt;:密码 https://www.example.com -v
+curl -x https://proxy.yourcompany.com:3128 -U outsider:密码 https://www.example.com -v  # 403</code></pre>
+
+  <h3>5.4 变更管理</h3>
+  <h4>5.4.1 自定义 ACL（热改）</h4>
+  <p>编辑宿主机 <code>/data/squid/config/20-acl.conf</code>，追加规则后热重载；该文件仅首次生成，不会被 entrypoint 覆盖：</p>
+  <pre><code># 黑名单
+acl blocked_domains dstdomain .badsite.com .malware.net
+http_access deny blocked_domains
+# 仅工作时间
+acl work_hours time MTWHF 09:00-18:00
+http_access deny !work_hours authenticated
+# 单用户并发限制
+acl maxconn_limit maxconn 50
+http_access deny authenticated maxconn_limit
+
+docker exec $(docker ps -q -f name=squid-ldap) squid -k reconfigure</code></pre>
+
+  <h4>5.4.2 版本发版（改代码 / Dockerfile / squid.conf / entrypoint）</h4>
+  <pre><code>export VERSION=1.0.16          # 变量名必须是 VERSION，不是 IMAGE_VERSION
+docker compose build            # 改了代码才需要 build
+docker stack deploy -c docker-compose.yml squid-ldap   # 标签变化 → 自动滚动更新</code></pre>
+  <div class="alert w"><strong>坑</strong>：<code>VERSION</code> 未 <code>export</code> 时 image 标签回落 <code>latest</code>，Swarm 不会更新；改 <code>.env</code> / <code>/data/squid/config</code> 无需 build，只需 <code>docker service update --force</code> 或 stack rm + deploy。</div>
+
+  <h4>5.4.3 绑定账号密码轮换（Swarm Secret 不支持原地热更新）</h4>
+  <pre><code>docker secret rm proxy_passwd
+printf '%s' '新密码' | docker secret create proxy_passwd -   # 切记 printf，勿用 echo（会带换行导致绑定失败）
 docker stack rm squid-ldap &amp;&amp; sleep 12
 docker stack deploy -c docker-compose.yml squid-ldap</code></pre>
-</div>
 
-<!-- ═══════════════ 10. 故障排查 ═══════════════ -->
-<div class="section">
-  <h2><span class="icon">&#128269;</span> 常见故障排查</h2>
+  <h4>5.4.4 证书更新</h4>
+  <ol>
+    <li>续签证书，确认链顺序 leaf → 中间 → 根，且证书与私钥 modulus 一致。</li>
+    <li>部署前 <code>openssl x509 -checkend 0</code> 与 <code>openssl verify</code> 校验。</li>
+    <li>替换 <code>/data/squid/ssl/</code> 下 crt/key，注意属主与权限（私钥 640，属 squid 用户）；两台节点同步。</li>
+    <li>热加载优先 <code>squid -k reconfigure</code>；若不生效再全量 <code>docker service update --force</code>。</li>
+    <li>用 <code>openssl s_client -connect 127.0.0.1:3128 -tls1_2</code>（不带 <code>-k</code>）验证证书与新链。</li>
+  </ol>
 
+  <h3>5.5 重启前置检查清单</h3>
+  <ul class="chk">
+    <li>确认证书存在且在有效期内（<code>-checkend 0</code>），否则会 fail-open 降级明文或 TLS accept 失败</li>
+    <li>确认 Swarm Secret <code>proxy_passwd</code> 存在且由 <code>printf '%s'</code> 创建</li>
+    <li>确认节点资源满足 CPU ≤ <code>nproc</code>（CPU limit 超过节点核数会被 Swarm <code>Rejected</code> 导致 0/1）、memory 不超过物理内存</li>
+    <li>确认 AD 389 端口可达、绑定账号未锁定</li>
+    <li>确认 <code>20-acl.conf</code> 未被误写 <code>http_access allow all</code>（会抢在认证放行前放行所有请求）</li>
+    <li>记录当前 VERSION，确保回滚可用</li>
+  </ul>
+
+  <h3>5.6 扩容指南</h3>
   <table>
-    <tr><th>症状</th><th>可能原因</th><th>排查命令</th></tr>
-    <tr><td>407 认证失败</td><td>密码错误 / 不在组 / AD 不可达</td><td><code>docker exec $CID cat /etc/squid/conf.d/10-ldap-auth.conf</code></td></tr>
-    <tr><td>间歇 407（Kiro 多域名）</td><td>认证缓存过短 / 并发触发重新认证</td><td>延长 credentialsttl + authenticate_ttl 至 30 天；提高 LDAP_CHILDREN 至 60</td></tr>
-    <tr><td>CONNECT 后卡死</td><td>wrapper 非长运行 / always_direct 缺失</td><td><code>docker exec $CID head -5 /usr/local/squid/libexec/basic_ldap_auth_wrapper.sh</code></td></tr>
-    <tr><td>TLS errno=104</td><td>TLS 1.3 未禁用</td><td><code>openssl s_client -connect 127.0.0.1:3128 -tls1_3</code></td></tr>
-    <tr><td>NONE_NONE_ABORTED/000</td><td>upstream 不可达 / 网络策略</td><td><code>tail -f /data/squid/logs/cache.log</code></td></tr>
-    <tr><td>helper 子进程打满</td><td>并发过高 / AD 响应慢</td><td><code>ps aux | grep basic_ldap | wc -l</code></td></tr>
-    <tr><td>内存 OOM</td><td>cache_mem 过大 / 连接过多</td><td><code>docker stats</code></td></tr>
-    <tr><td>403 全部拒绝（组内用户也被拒）</td><td><code>ldap_group_check.sh</code> 参数错误 / 组 DN 不匹配 / base DN 过窄搜不到用户</td><td><code>docker exec $CID ps aux | grep ldap_group_check</code>；<code>docker exec $CID tail -30 /var/log/squid/cache.log | grep -iE "error|external_acl"</code></td></tr>
+    <tr><th>场景</th><th>触发条件</th><th>调整</th></tr>
+    <tr><td>CPU 瓶颈</td><td>持续 &gt; 70%</td><td><code>cpus "6.0" → "8.0"</code>（专机；且 ≤ 节点核数）</td></tr>
+    <tr><td>内存瓶颈</td><td>&gt; 7 GB</td><td><code>memory 8G → 16G</code>，同步抬 <code>cache_mem</code></td></tr>
+    <tr><td>认证排队</td><td>helper 打满 / 407 增多</td><td><code>LDAP_CHILDREN 100 → 150/200</code>，并检查 AD 性能</td></tr>
+    <tr><td>缓存不足</td><td>HTTP 命中率低</td><td><code>cache_dir 20000 → 50000</code></td></tr>
+    <tr><td>水平扩容</td><td>单机无法满足</td><td>加 Swarm 节点 + <code>replicas</code> + 节点标签约束 + 前置 NLB；各副本独立缓存/认证状态（无状态，不冲突）</td></tr>
   </table>
 
-  <div class="alert info">
-    <strong>排障方法论</strong>：先 <code>squid -k parse</code> 确认配置无错 &rarr; 看 <code>cache.log</code> 找 ERROR &rarr; 看 <code>access.log</code> 找 407/ABORTED &rarr; 用 <code>openssl s_client</code> 验证 TLS &rarr; 用最简配置（<code>http_port + allow all</code>）隔离问题。
+  <h3>5.7 备份与恢复</h3>
+  <ul>
+    <li><strong>需备份</strong>：<code>squid.conf</code>、<code>docker-compose.yml</code>、<code>.env</code>（不含密码）、<code>20-acl.conf</code>、证书与私钥（加密存储）、logrotate 配置。</li>
+    <li><strong>不备份</strong>：绑定账号密码明文（存于 Swarm Secret，由密钥管理流程保管）；缓存目录可重建。</li>
+    <li><strong>恢复</strong>：初始化 Swarm → 建 <code>/data/squid/{cache,logs,ssl,config}</code> → 恢复证书与配置 → 重建 Secret → <code>stack deploy</code>。</li>
+  </ul>
+
+  <h3>5.8 安全运维要点</h3>
+  <ul>
+    <li>绑定账号只读，最小权限；加入 AD 组的用户才能用代理，离职及时移出组。</li>
+    <li>代理对外强制 HTTPS；警惕证书缺失导致的明文降级（fail-open）。</li>
+    <li><code>forwarded_for delete</code> 不向目标泄露客户端真实 IP；manager 协议仅本机。</li>
+    <li>access.log 含域账号与完整 URL，外发 SIEM 用 gtls 并评估脱敏；保护日志文件读取权限。</li>
+    <li>Swarm manager 节点受控，<code>docker secret</code> 操作限权。</li>
+    <li>认证缓存 30 天有"凭据长期有效"风险，风控场景需主动清会话；建议凭据 TTL 收敛到 1–4 小时。</li>
+  </ul>
+</div>
+
+<!-- ================= 6 排障 ================= -->
+<div class="section" id="s6">
+  <h2>&#128269; 6. 故障排查手册</h2>
+
+  <h3>6.1 排障方法论</h3>
+  <p><code>squid -k parse</code> 确认配置 → <code>cache.log</code> 找 ERROR/fatal → <code>access.log</code> 找 407/403/ABORTED → <code>openssl s_client</code> 验证 TLS → 必要时用最简配置（http_port + allow all）隔离问题。</p>
+
+  <h3>6.2 症状-原因-处置对照表</h3>
+  <table>
+    <tr><th>症状</th><th>可能原因</th><th>排查 / 处置</th></tr>
+    <tr><td>全员认证失败（407）</td><td>Secret 缺失/带换行、密码错、AD 不可达、端口错（389 vs 636）</td><td><code>docker secret ls</code>；用 <code>printf '%s'</code> 重建；测 389 连通</td></tr>
+    <tr><td>组内账号一直 407</td><td><code>LDAP_GROUP_DN</code> 错误、用户不在 member、过滤器不匹配</td><td>ldapsearch 取完整 DN；执行 5.3 的认证/授权手工验证</td></tr>
+    <tr><td>组内用户 403</td><td>组 DN 不匹配 / base DN 过窄 / helper 参数错</td><td><code>cache.log | grep -i external_acl</code>；核对 <code>-g</code> 与 <code>-b</code></td></tr>
+    <tr><td>CONNECT 后卡死</td><td>wrapper 非长运行 / 缺 <code>always_direct</code></td><td>检查 wrapper 的 <code>while read</code> 循环；确认 <code>always_direct allow all</code></td></tr>
+    <tr><td>TLS errno=104 / RST</td><td>TLS 1.3 未禁用 / BoringSSL 兼容</td><td><code>openssl s_client -tls1_3</code> 应失败、<code>-tls1_2</code> 应成功；查 OPENSSL_CONF</td></tr>
+    <tr><td>TLS accept 失败 + A000415/A000416</td><td>证书过期 / 链不完整</td><td>见 4.7 证书校验与续期</td></tr>
+    <tr><td>NONE_NONE/000 + ABORTED 突增</td><td>上游不可达 / 连接被 RST / 时间窗错配</td><td>核对日志时间窗；<code>tail cache.log</code>；区分是否证书事件</td></tr>
+    <tr><td>helper 子进程打满</td><td>并发高 / AD 响应慢</td><td><code>ps | grep basic_ldap | wc -l</code>；增 children 或查 AD</td></tr>
+    <tr><td>服务 0/1、任务 Rejected</td><td>CPU limit &gt; 节点核数</td><td><code>docker service ps --no-trunc</code>；确认 cpus ≤ <code>nproc</code></td></tr>
+    <tr><td>access.log 无限增长</td><td>logrotate 未部署 / 锚点缺失</td><td>确认 <code>/data/squid/logs/.logrotate-marker</code> 存在；<code>logrotate -d</code> 校验</td></tr>
+    <tr><td>配置改了不生效</td><td>未 reload / VERSION 未 export</td><td><code>squid -k reconfigure</code>；<code>export VERSION</code> 后 build+deploy</td></tr>
+    <tr><td>BH / attempt #N 日志</td><td>Squid 7.6 helper 协议兼容问题</td><td>确认 wrapper 存在且可执行：<code>ls -la .../basic_ldap_auth_wrapper.sh</code></td></tr>
+  </table>
+
+  <h3>6.3 错密码实验的正确判读</h3>
+  <div class="alert i">
+    已认证用户故意输错密码时：若错误密码作为新 <code>Proxy-Authorization</code> 真正到达 Squid，Squid 7.6 会检测到 <code>username:realm</code> 缓存中的密码变化、重置为 unchecked、重新 bind AD，失败则记 <code>TCP_DENIED/407</code>（此时 <code>%un</code> 为 <code>-</code>）。若实验仍显示 200 且无 407，说明错误密码<strong>没有到达 Squid</strong>（客户端复用旧 CONNECT 隧道或本地凭据缓存），此时不会有任何错误日志。用干净命令复现：<code>curl -v -x https://proxy...:3128 -U 'user:随机错密码' https://example.com -w '%{http_code}'</code>。
+  </div>
+</div>
+
+<!-- ================= 7 附录 ================= -->
+<div class="section" id="s7">
+  <h2>&#128218; 7. 附录：速查与版本历史</h2>
+
+  <h3>7.1 文件与路径速查</h3>
+  <table>
+    <tr><th>用途</th><th>路径</th></tr>
+    <tr><td>主配置</td><td><code>squid.conf</code> → 容器 <code>/etc/squid/squid.conf</code></td></tr>
+    <tr><td>启动脚本</td><td><code>docker/entrypoint.sh</code> → <code>/usr/local/bin/entrypoint.sh</code></td></tr>
+    <tr><td>认证 wrapper</td><td>运行时生成 → <code>/usr/local/squid/libexec/basic_ldap_auth_wrapper.sh</code></td></tr>
+    <tr><td>组授权脚本</td><td><code>docker/ldap_group_check.sh</code> → <code>/usr/local/squid/libexec/ldap_group_check.sh</code></td></tr>
+    <tr><td>部署编排</td><td><code>docker-compose.yml</code>（镜像标签、资源、卷、Secret、MTU）</td></tr>
+    <tr><td>环境变量模板</td><td><code>.env.example</code> → 现场 <code>.env</code></td></tr>
+    <tr><td>日志轮转</td><td><code>deploy/logrotate.d/squid-ldap</code> → <code>/etc/logrotate.d/squid-ldap</code></td></tr>
+    <tr><td>自定义 ACL</td><td><code>conf.d/20-acl.conf</code> → <code>/data/squid/config/20-acl.conf</code></td></tr>
+  </table>
+
+  <h3>7.2 关键环境变量</h3>
+  <table>
+    <tr><th>变量</th><th>示例</th><th>作用</th></tr>
+    <tr><td><code>LDAP_SERVERS</code></td><td><code>&lt;LDAP_SERVER_IP&gt;:389</code></td><td>LDAP 服务器，多地址空格分隔</td></tr>
+    <tr><td><code>LDAP_BASE_DN</code></td><td><code>OU=...,DC=yourcompany,DC=com</code></td><td>用户搜索基准 OU</td></tr>
+    <tr><td><code>LDAP_BIND_DN</code></td><td><code>BIND_ACCOUNT@yourcompany.com</code></td><td>只读绑定账号（UPN）</td></tr>
+    <tr><td><code>LDAP_BIND_PW_FILE</code></td><td><code>/run/secrets/ldap_bind</code></td><td>Swarm Secret 挂载路径</td></tr>
+    <tr><td><code>LDAP_GROUP_DN</code></td><td><code>CN=gppri.ProxyGroup,...</code></td><td>授权组 DN，驱动组校验</td></tr>
+    <tr><td><code>LDAP_TLS_MODE</code></td><td><code>none</code></td><td>none / starttls / ldaps</td></tr>
+    <tr><td><code>LDAP_CHILDREN</code></td><td><code>100</code></td><td>认证子进程数</td></tr>
+    <tr><td><code>LDAP_CRED_TTL</code></td><td><code>1 hour</code></td><td>凭据缓存时长</td></tr>
+    <tr><td><code>SQUID_ENABLE_HTTPS</code></td><td><code>true</code></td><td>HTTPS 监听开关</td></tr>
+    <tr><td><code>SQUID_TLS_CERT/KEY</code></td><td><code>/etc/squid/ssl/STAR_....crt/.key</code></td><td>代理证书与私钥</td></tr>
+  </table>
+
+  <h3>7.3 版本历史</h3>
+  <table>
+    <tr><th>版本</th><th>关键变更</th></tr>
+    <tr><td>1.0.15</td><td>设计容量 200 → 600 并发；CPU 3→6 核、内存 4→8G、cache_mem 2→4G、cache_dir 10→20G、LDAP_CHILDREN 60→100、FD 65536→131072</td></tr>
+    <tr><td>1.0.14</td><td>组授权改为 external ACL 独立校验（脚本版优先），认证/授权分离，修复 memberOf 内嵌被回退绑定绕过的根因</td></tr>
+    <tr><td>1.0.13</td><td>认证缓存延长至 30 天；LDAP_CHILDREN 30→60，缓解 Kiro 多域名间歇 407</td></tr>
+    <tr><td>1.0.12</td><td>wrapper 改长运行循环（修复认证后转发挂死）；OPENSSL_CONF 强制 TLS 1.2</td></tr>
+    <tr><td>1.0.11</td><td>引入 OPENSSL_CONF workaround；删除无效 tls-max-version</td></tr>
+    <tr><td>1.0.10</td><td>NO_TICKET + cipher 列表；英文 realm；配置审计清理</td></tr>
+  </table>
+
+  <div class="alert s">
+    <strong>文档维护</strong>：本文以仓库真实代码（squid.conf、entrypoint.sh、docker-compose.yml、ldap_group_check.sh、logrotate 配置）为事实来源，纠正了既有概述文档中"200 并发 / 2G 内存缓存 / 10G 磁盘缓存 / 60 helper / 组授权方式矛盾"等过时或冲突信息。现场参数以生产 <code>.env</code> 为准。
   </div>
 </div>
 
 <div class="footer">
-  <p>Squid LDAP 正向代理 &middot; 版本 1.0.14 &middot; 生成于 2026-07-08</p>
+  Squid LDAP 正向代理 · 项目概述 / 架构 / 数据流 / 监控 / 运维手册 · v1.0 · 2026-12-17
 </div>
 
 </div>
